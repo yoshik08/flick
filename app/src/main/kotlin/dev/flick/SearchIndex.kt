@@ -107,8 +107,11 @@ internal object SearchIndex {
         apps = padded
         recomputeSuggestions(padded, notify = false) // icons loaded before suggestions are published
         Io.main.post { listener?.invoke() }
-        // Then everything else, still on the Io thread, so results never pop in while typing.
-        IconCache.preload(padded.filter { it.version != 0 }.take(IconCache.PRELOAD_LIMIT))
+        // Then the most-used apps, still on the Io thread, so likely results don't pop in while typing.
+        val now = System.currentTimeMillis()
+        IconCache.preload(
+            padded.filter { it.version != 0 }.sortedByDescending { Frecency.value(it.key, now) }.take(IconCache.PRELOAD_LIMIT),
+        )
     }
 
     private fun recomputeSuggestions(list: List<AppEntry>, notify: Boolean) {

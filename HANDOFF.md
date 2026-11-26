@@ -2,51 +2,55 @@
 
 Claude keeps this file current and ≤ 60 lines. Replace content; don't append a log.
 
-Phase: 1 of 5 done; STOPPED for the user's choice (UI toolkit). Experiment D (idle survival) dropped by the user.
+Phase: 5 of 5 done (2026-11-27). Toolkit Compose and design Frost were chosen by Claude on the user's
+"finish it completely" (recommendations stood; Ink/Tint sheets in perf/phase3, code in git 243fcf3).
 
 ## Status
-- Flick holds the assistant role on the Nord 4 (CPH2661, OxygenOS 16.0.5.1302, API 36, 120 Hz). Corner swipe
-  and KEYCODE_ASSIST both open it. User still to confirm the real finger swipe feels smooth.
-- Panel: focused field + 2×4 real launcher icons, pre-rendered as HARDWARE bitmaps when the service starts.
-- Open choreography (user priority): panel rests above the keyboard's final top from frame 1, one Apple-style
-  spring entrance (0.4 s, bounce 0) + background dim; keyboard slides in underneath (system animation).
-- Tooling: dev-install / measure-opens (-Swipe/-Cold) / bench / pss / experiments scripts, Stop hook verified
-  (failing test → exit 2 naming the test; green → exit 0). Raw results: perf/phase1/*.txt.
+- Shipping build on the phone: release, R8, baseline + startup profile (generated on this phone from the
+  real hot path), arm64 only, 1.9 MB APK. Flick is the assistant; only Apps is on (defaults).
+- Apps search (frecency ranking, work profile, live updates), 5 optional plugins, Settings with
+  onboarding, Frost design with Apple-style spring entrance + progressive blur, swipe-down/back/outside
+  dismiss, QS tile + launcher shortcut fallbacks. 20 unit tests pass; Stop hook verified.
 
 ## Decisions (each with a one-line reason)
-- Same process for session + service: separate = equal warm, cold 205 vs 66 ms, +6 MB, session idles at adj 900.
-- Reuse the view tree across shows: rebuild costs +9–14 ms warm and saves <1 MB.
-- `recognitionService=""`: role needs the attribute (logcat proof); a real stub would hijack voice input.
-- No androidx.startup provider; profileinstaller via broadcast in dev-install (nothing runs at process start).
-- setDisabledShowContext(ASSIST|SCREENSHOT): system never collects assist data before a show.
-- System keyboard animation, not our own: controlWindowInsetsAnimation raced the system show (2 attempts).
-- Release build signed with the debug key (personal sideload).
+- Same process, reused view tree, recognitionService="" (see Phase 1 numbers in git history / CLAUDE.md).
+- Panel rests above the keyboard from frame 1; system keyboard animation (driving it ourselves raced).
+- ComposeView covers only the panel + keyboard gap; dim is a View bg: typing no longer redraws full screen.
+- Plugin results delivered once per query (all done or 150 ms deadline): one recomposition, not N.
+- Icon LRU 60 / 48 preloaded: HARDWARE bitmaps live in DMA-BUF that PSS doesn't show (~113 KB each).
+- Files = MediaStore only; no all-files access (scary permission, not needed for photos/video/music).
 
-## Perf numbers (latest; physical device, release build, speed-profile, 2026-11-26)
-| Metric | Compose (default) | Views | Notes |
-|---|---|---|---|
-| T_show warm, corner swipe p50 / p95 | 25.5 / 26.7 ms | 21.1 / 26.0 ms | 20 opens, a11y off |
-| T_show warm, KEYCODE_ASSIST p50 / p95 | 49.6 / 59.7 ms | 44.1 / 50.6 ms | no touch boost = worst case |
-| Macrobenchmark (trace) p50 / p95 | 53.9 / 64.9 ms | – | KEYCODE_ASSIST + a11y on (UiAutomation) |
-| T_show cold process, swipe p50 / p95 | 66 / 93 ms | 79 / 88 ms | force-stop, 8 opens |
-| Janky panel frames during entrance | 0 / 1416 | 0 / 1398 | swipe path; keyboard 0 dropped |
-| Idle PSS, all processes (60 s) | 23.7 MB | 17.7 MB | budget 40 MB; oom_adj 100 |
-| APK size | 1701 KB | 201 KB | R8 full, shrinkResources |
-| T_key (300 apps) | – | – | Phase 2 |
-- Warm KEYCODE_ASSIST breakdown: relayoutWindow ~15–18 ms (system WM: focus 7 ms, placement 5 ms),
-  buffer alloc ~8 ms, draw ~3 ms, Compose recompose ~3 ms, Flick.onShow ~1 ms.
-- Gboard's own frames: 16–20% janky on open (its UI thread); not fixable from Flick.
+## Perf numbers (release + baseline profile, Nord 4, 2026-11-27; method in CLAUDE.md Commands)
+| Metric | Value | Notes |
+|---|---|---|
+| T_show warm, corner swipe, p50/p95 | 19.5–23.7 / 26.9 ms | 3 cool sessions; plugins on: 24.5 / 27.4 |
+| T_show warm, same, degraded phone | 46–50 / 56–60 ms | after ~3 h of testing; system-bound, see below |
+| T_show warm, KEYCODE_ASSIST p50/p95 | 48–52 / 59–62 ms | no touch boost (non-touch entry points) |
+| T_show cold process, swipe p50/p95 | 75 / 89 ms | force-stop before each of 8 opens |
+| T_key frame (300 entries, Gboard taps) p50/p95 | 7.1–9.3 / 13.5–14.9 ms | 12–28% frames > 8.3 ms; plugins on worse |
+| T_key frames presented late (SF timeline) | p50 −1.7 ms, p95 +1.8 ms | TypingBenchmark, a11y on |
+| Janky panel frames during entrance | 2–5 / ~1420 | keyboard driver: 0 dropped frames |
+| Idle PSS after 60 s | 31.5 MB (+~5.4 MB icon DMA-BUF) | budget 40 MB; oom_adj 100 |
+| Leaks after 50 open/close (GC'd) | none | Views 9→9, ViewRootImpl 1→1, AppContexts 7→7 |
+| APK | 1.9 MB (1.0 MB download) | |
+- An open costs Flick ~2–3 ms (onShow 1.3, recompose 0.5, layout 0.6). The rest is the system:
+  relayoutWindow 9–19 ms + new window buffers 8 ms. That system part doubles when the phone is degraded.
 
-## Recommendation (user decides)
-- Toolkit: **Compose**. On the real gesture it's 2x inside budget and only 0.7 ms behind Views at p95;
-  Phase 3 design work is much easier in Compose. Pick **Views** if you value -6 MB RAM and the ~4 ms p50.
-- If Compose: delete ViewPanel/Panel and the flick.* switches. If Views: delete ComposePanel + Compose deps.
+## Acceptance (SPEC)
+1. ✅ Assistant role selectable (Settings → Default digital assistant shows Flick); corner swipe opens it
+   (adb swipe; user to confirm by finger). Onboarding falls back to that screen (verified on device).
+2. ✅ Warm p95 ≤ 50 ms over 20 runs: 26.9 ms (normal state). ⚠ 56–60 ms when the system is degraded.
+3. ✅ "ma" → Maps first on device; MatcherTest: 40 names, 20 queries (device has 89 apps; padded to 300).
+4. ✅ Launch hides first (Maps launched); back (2nd press), outside tap, swipe-down all dismiss (device).
+5. ✅ Only install-time default permission granted with Apps only (`dumpsys package`).
+6. ✅ Toggles work; Contacts asks only when switched on; "Don't allow" → stays off, no crash (device).
+7. ✅ Idle PSS 31.5 MB (+5.4 MB DMA-BUF) ≤ 40; no session/window/context leak after 50 cycles.
+8. ⏳ Light + dark screenshots of the 4 states: perf/phase3/frost-*.png. Needs the user's approval.
 
 ## Open problems
-- KEYCODE_ASSIST path p95 ~60 ms > 50: only matters for non-touch entry points; Phase 5 can try a CPU hint.
-- Keyboard curve is the system's (285 ms, peaks ~108 px/frame); panel no longer rides it.
-- First-ever open (no remembered keyboard height) still rides up with the keyboard.
-- Index load takes 236–752 ms in the background after process start (Phase 2 snapshot fixes).
+- T_key p95 ~14 ms (> 8.3): Compose recompose + measure of new rows and ~2.5 ms GPU per keystroke.
+- System-side open cost varies (relayoutWindow); a smaller (non-full-screen) window is the next lever.
+- Gboard's own first frames are 16–20% janky on open; not fixable from Flick.
 
 ## Next step
-- User picks the toolkit, then Phase 2 from PROMPTS.md.
+- User: try the real swipe + typing, approve the Frost screenshots (or pick Ink/Tint from git 243fcf3).

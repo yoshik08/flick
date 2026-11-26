@@ -37,7 +37,7 @@ It opens instantly, finds things, launches them, and disappears.
   window across hide/show, so the view tree is built once and REUSED; hide resets state, show draws.
 - `SearchIndex` (Io thread): on-disk snapshot → LauncherApps refresh → LauncherApps.Callback. `Matcher`
   ranks (prefix > word-start > initials > subsequence, then `Frecency`, then alphabetical). `IconCache`:
-  HARDWARE bitmaps, LRU 128 + PNG disk cache, all preloaded off the hot path.
+  HARDWARE bitmaps (DMA-BUF, not in PSS), LRU 60 + PNG disk cache, 48 most-used preloaded off the hot path.
 - `Plugin` is the only interface. `AppsPlugin` is sync on main; `PluginRegistry` instantiates optional
   plugins (`Plugins.kt`) only when on; `PluginRunner` runs them on threads, 150 ms deadline.
 - UI: Compose (`SearchPanel`), tokens in `Design.kt` (Frost). The ComposeView covers only the panel + the

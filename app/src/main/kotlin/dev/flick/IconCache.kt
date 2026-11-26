@@ -15,9 +15,13 @@ import java.io.File
  * version, so a cold process never asks PackageManager to render icons for the suggestions.
  */
 internal object IconCache {
-    /** This phone has 89 launcher apps; all fit, so typing never shows a placeholder or pays a decode. */
-    private const val MAX_ICONS = 128
-    const val PRELOAD_LIMIT = MAX_ICONS - 8
+    /**
+     * SPEC: ~60 icons. HARDWARE bitmaps live in DMA-BUF, which `dumpsys meminfo` does NOT count in Flick's
+     * PSS: each 168 px icon is ~113 KB, so 60 = ~6.8 MB on top of the reported PSS. The most-used ones are
+     * preloaded; the rest decode from the disk cache in ~2 ms when first shown.
+     */
+    private const val MAX_ICONS = 60
+    const val PRELOAD_LIMIT = 48
 
     private val mem = LruCache<String, Bitmap>(MAX_ICONS)
     private lateinit var app: Context
@@ -44,7 +48,12 @@ internal object IconCache {
         if (mem.get(memKey(e)) != null) return
         Io.handler.post {
             // Several placeholders may ask for the same icon before it lands: load it once.
-            if (mem.get(memKey(e)) == null) load(e)?.let { mem.put(memKey(e), it) } ?: return@post
+            // (Not `load()?.let { mem.put() } ?: return`: put() returns the PREVIOUS value, null for a new icon.)
+            val k = memKey(e)
+            if (mem.get(k) == null) {
+                val b = load(e) ?: return@post
+                mem.put(k, b)
+            }
             Io.main.post { onLoaded?.invoke() }
         }
     }

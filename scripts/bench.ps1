@@ -30,6 +30,7 @@ if ($Iterations -gt 0) { $extra += @('-e', 'iterations', "$Iterations") }
 
 # Macrobenchmark prints min/median/max for custom metrics; compute p50/p95 from its JSON.
 $json = Join-Path $env:TEMP 'flick-bench.json'
+$ErrorActionPreference = 'Continue' # adb pull reports success on stderr
 & adb pull /sdcard/Android/media/dev.flick.benchmark/dev.flick.benchmark-benchmarkData.json $json | Out-Null
 foreach ($b in (Get-Content $json -Raw | ConvertFrom-Json).benchmarks) {
     foreach ($p in $b.metrics.PSObject.Properties | Where-Object Name -like 'tShow*') {
