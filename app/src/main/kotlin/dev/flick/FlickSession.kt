@@ -1,6 +1,8 @@
 package dev.flick
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.LauncherApps
 import android.os.Bundle
 import android.os.Trace
@@ -17,10 +19,11 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import kotlin.math.roundToInt
 
 /**
- * The panel. The system keeps this session (and its window) alive across hide/show, so after the
- * first open the view tree is reused and a show is just "reset state + make visible".
+ * The panel's host. The system keeps this session (and its window) alive across hide/show, so the view
+ * tree is built once and reused (Phase 1: rebuilding costs +9–14 ms); a show only resets state.
  */
 class FlickSession(context: Context) : VoiceInteractionSession(context), LifecycleOwner, SavedStateRegistryOwner {
 
@@ -29,21 +32,24 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
 
-    private var panel: Panel? = null
+    private var panel: SearchPanel? = null
     private var sessionT0Ns = 0L
     private var shows = 0
-    private var viewBuiltForThisShow = false
     private var visible = false
+    private var blurOn = false
+    private var blurApplied = -1
+    private var blurMaxPx = 0
 
     override fun onCreate() {
         setTheme(R.style.Flick_Session) // must precede window creation
         super.onCreate()
         savedState.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
-        AppStore.setListener {
-            panel?.bind(AppStore.suggestions)
+        SearchIndex.setListener {
+            panel?.onIndexChanged()
             Perf.onIconsApplied()
         }
+        IconCache.onLoaded = { panel?.onIconsLoaded() }
         Log.i(Perf.TAG, "session created")
     }
 
@@ -58,9 +64,8 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
             val w = window.window!!
             w.setDecorFitsSystemWindows(false)
             w.setWindowAnimations(0)
-            // The system animates the keyboard (285 ms). Driving it ourselves via
-            // controlWindowInsetsAnimation races the system's own show on focus and loses intermittently
-            // (Phase 1 finding), so the panel is choreographed around the system keyboard instead.
+            // The system animates the keyboard. Driving it ourselves (controlWindowInsetsAnimation) raced the
+            // system's show-on-focus in Phase 1, so the panel is choreographed around the system keyboard.
             w.setSoftInputMode(
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
             )
@@ -68,41 +73,39 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
             w.decorView.setViewTreeLifecycleOwner(this)
             w.decorView.setViewTreeSavedStateRegistryOwner(this)
             Perf.attach(w)
-            Motion.attach(w.decorView, object : ImeListener {
-                override fun onImeStart(showing: Boolean) { panel?.onImeStart(showing) }
-                override fun onImeEnd(showing: Boolean, finalPx: Int) { panel?.onImeEnd(showing, finalPx) }
-            })
-            return newPanel().view
+            val p = SearchPanel(context, this)
+            panel = p
+            Motion.attach(w.decorView, p)
+            // Cross-window blur can be switched off at runtime (battery saver, policy): fall back to a scrim.
+            val wm = context.getSystemService(WindowManager::class.java)
+            blurOn = wm.isCrossWindowBlurEnabled
+            p.blurAvailable = blurOn
+            wm.addCrossWindowBlurEnabledListener(context.mainExecutor) { on ->
+                blurOn = on
+                panel?.blurAvailable = on
+                if (!on) applyBlur(0)
+            }
+            return p.view
         } finally {
             Trace.endSection()
         }
-    }
-
-    private fun newPanel(): Panel {
-        Trace.beginSection("Flick.buildPanel")
-        val p = if (BuildConfig.UI_COMPOSE) ComposePanel(context, this) else ViewPanel(context, this)
-        panel = p
-        viewBuiltForThisShow = true
-        Trace.endSection()
-        return p
     }
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         Trace.beginSection("Flick.onShow")
         super.onShow(args, showFlags)
         val sessionNew = shows++ == 0
-        if (!BuildConfig.REUSE_VIEW && !viewBuiltForThisShow) setContentView(newPanel().view)
-        val viewNew = viewBuiltForThisShow
-        viewBuiltForThisShow = false
         // Stays RESUMED while hidden: a hidden window doesn't draw, and resuming on show would cost time.
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
-        val apps = AppStore.suggestions
-        panel!!.show(apps)
+        val p = panel!!
+        p.show()
+        blurMaxPx = (p.currentDesign.blurDp.value * context.resources.displayMetrics.density).roundToInt()
+        setBlurFraction(p.enterProgress)
         // A show while already visible draws no new frame, so there is nothing to time.
         if (!visible) {
             Motion.onShow()
             val a11y = context.getSystemService(AccessibilityManager::class.java).isEnabled
-            Perf.onShow(args, sessionT0Ns, sessionNew, viewNew, iconsReady = apps.isNotEmpty(), a11y = a11y)
+            Perf.onShow(args, sessionT0Ns, sessionNew, viewNew = sessionNew, iconsReady = SearchIndex.suggestions.isNotEmpty(), a11y = a11y)
         }
         visible = true
         Trace.endSection()
@@ -115,16 +118,45 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
     }
 
     override fun onDestroy() {
-        AppStore.setListener(null)
+        SearchIndex.setListener(null)
+        IconCache.onLoaded = null
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         super.onDestroy()
         Log.i(Perf.TAG, "session destroyed after $shows shows")
     }
 
-    internal fun launch(app: AppEntry) {
+    /** Background blur follows the entrance spring (SurfaceFlinger blur region; no relayout). */
+    internal fun setBlurFraction(p: Float) {
+        applyBlur(if (blurOn) (blurMaxPx * p).roundToInt() else 0)
+    }
+
+    private fun applyBlur(px: Int) {
+        if (px == blurApplied) return
+        blurApplied = px
+        window.window?.setBackgroundBlurRadius(px)
+    }
+
+    internal fun launchApp(app: AppEntry) {
         Trace.beginSection("Flick.launch")
         hide() // never visible on top of the launched app's start animation
-        context.getSystemService(LauncherApps::class.java).startMainActivity(app.component, app.user, null, null)
+        try {
+            context.getSystemService(LauncherApps::class.java).startMainActivity(app.component, app.user, null, null)
+            SearchIndex.recordLaunch(app)
+        } catch (e: RuntimeException) {
+            Log.w(Perf.TAG, "launch failed: ${app.component}: $e")
+        }
         Trace.endSection()
+    }
+
+    internal fun startIntent(intent: Intent, fallback: Intent? = null) {
+        hide()
+        for (i in listOfNotNull(intent, fallback)) {
+            try {
+                context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (e: ActivityNotFoundException) {
+                Log.w(Perf.TAG, "no activity for $i")
+            }
+        }
     }
 }

@@ -28,4 +28,14 @@ internal object Springs {
     }
 
     fun settled(progress: Float) = progress >= 0.999f
+
+    /**
+     * Critically damped return to 0 from displacement [x0] with initial velocity [v0] (units/s):
+     *   x(t) = (x0 + (v0 + ω·x0)·t)·e^(−ωt)
+     * Used when a gesture ends: the spring picks up exactly where the finger left off.
+     */
+    fun criticallyDampedFrom(x0: Float, v0: Float, elapsedS: Float, durationS: Float): Float {
+        val w = (2.0 * PI / durationS).toFloat()
+        return (x0 + (v0 + w * x0) * elapsedS) * exp(-w * elapsedS)
+    }
 }

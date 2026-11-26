@@ -54,9 +54,16 @@ internal object Perf {
         serviceT0Ns = System.nanoTime()
         serviceSysMs = systemLatencyMs(args)
         logArgsOnce(args)
-        // The session process can't see serviceT0Ns; nanoTime is CLOCK_MONOTONIC in both processes,
-        // so measure-opens.ps1 joins this line with the session's endNs.
-        if (BuildConfig.SEPARATE_PROCESS) Log.i(TAG, "svcT0 ns=$serviceT0Ns sys=${fmt(serviceSysMs)}")
+    }
+
+    // T_key: keystroke (edit arrives on the main thread) → end of the frame that shows its results.
+    @Volatile private var keyNs = 0L
+
+    /** Main thread, from the field's InputTransformation, synchronously as each user edit arrives. */
+    fun onKey() {
+        if (keyNs != 0L) Trace.endAsyncSection("Flick.key", 0) // previous key never got a frame
+        keyNs = System.nanoTime()
+        Trace.beginAsyncSection("Flick.key", 0)
     }
 
     /** Called from FlickSession.onShow. Arms the frame listener for this open. */
@@ -110,6 +117,22 @@ internal object Perf {
 
     private val frameListener = Window.OnFrameMetricsAvailableListener { _, m, _ ->
         val vsync = m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
+        val key = keyNs
+        if (key != 0L && vsync >= key) {
+            keyNs = 0L
+            Trace.endAsyncSection("Flick.key", 0)
+            val total = m.getMetric(FrameMetrics.TOTAL_DURATION)
+            val end = vsync + total
+            Log.i(
+                TAG,
+                "key tKey=${ms(end - key)} frame=${ms(total)} janky=${total > m.getMetric(FrameMetrics.DEADLINE)} " +
+                    "unk=${ms(m.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION))} in=${ms(m.getMetric(FrameMetrics.INPUT_HANDLING_DURATION))} " +
+                    "anim=${ms(m.getMetric(FrameMetrics.ANIMATION_DURATION))} layout=${ms(m.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION))} " +
+                    "draw=${ms(m.getMetric(FrameMetrics.DRAW_DURATION))} sync=${ms(m.getMetric(FrameMetrics.SYNC_DURATION))} " +
+                    "cmd=${ms(m.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION))} swap=${ms(m.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION))} " +
+                    "gpu=${ms(m.getMetric(FrameMetrics.GPU_DURATION))} apps=${SearchIndex.apps.size}",
+            )
+        }
         if (vsync < motionUntilNs) {
             val total = m.getMetric(FrameMetrics.TOTAL_DURATION)
             motionFrames++
@@ -129,7 +152,7 @@ internal object Perf {
         Trace.setCounter("Flick.tShowUs", showUs)
         Log.i(
             TAG,
-            "open n=${p.n} exp=${BuildConfig.EXPERIMENT} t0=${p.t0Source} " +
+            "open n=${p.n} t0=${p.t0Source} " +
                 "sys=${fmt(p.sysMs)} onShow=${ms(p.onShowNs - p.t0Ns)} frameStart=${ms(vsync - p.t0Ns)} " +
                 "show=${ms(end - p.t0Ns)} frame=${ms(total)} gpu=${ms(m.getMetric(FrameMetrics.GPU_DURATION))} " +
                 "[unk=${ms(m.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION))} in=${ms(m.getMetric(FrameMetrics.INPUT_HANDLING_DURATION))} " +

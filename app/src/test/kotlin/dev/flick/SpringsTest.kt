@@ -31,6 +31,15 @@ class SpringsTest {
         assertTrue(!Springs.settled(Springs.criticallyDamped(d, d)))
     }
 
+    @Test fun springBackCarriesReleaseVelocityAndSettlesAtZero() {
+        val x0 = 100f
+        // Released while still moving down (positive velocity): it keeps going a little first...
+        assertTrue(Springs.criticallyDampedFrom(x0, 2000f, 1 / 120f, d) > x0)
+        // ...then returns and settles without crossing below zero.
+        for (i in 1..240) assertTrue(Springs.criticallyDampedFrom(x0, 2000f, i / 120f, d) >= -0.01f)
+        assertEquals(0f, Springs.criticallyDampedFrom(x0, 2000f, 2f, d), 0.5f)
+    }
+
     @Test fun evenSpacing_noFrameMovesMoreThanAFewPixelsOver24dp() {
         // 24 dp at 480 dpi = 72 px. Apple-like motion: no lurches. Peak step must stay small.
         val px = 72f

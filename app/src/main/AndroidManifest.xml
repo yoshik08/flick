@@ -2,6 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Requested only when the user switches the matching plugin on (SettingsActivity). With only Apps
+         enabled, none of these is ever granted. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+
     <!-- Package visibility for launcher apps only. Never QUERY_ALL_PACKAGES. -->
     <queries>
         <intent>
@@ -31,12 +38,56 @@
             </intent-filter>
         </service>
 
-        <!-- Process is a Phase 1 experiment switch: "dev.flick" (same) or ":session" (separate). -->
+        <!-- Same process as the service (Phase 1 decision). -->
         <service
             android:name=".FlickSessionService"
             android:exported="true"
-            android:permission="android.permission.BIND_VOICE_INTERACTION"
-            android:process="${sessionProcess}" />
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <!-- Settings: launcher icon. Never on the hot path. -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Flick.Settings">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Fallback entry points: launcher shortcut + Quick Settings tile open Flick via this trampoline. -->
+        <activity
+            android:name=".OpenFlickActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <service
+            android:name=".FlickTileService"
+            android:exported="true"
+            android:icon="@drawable/g_search"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="false" />
+        </service>
+
+        <!-- adb only (DUMP is a shell/system permission): index padding for T_key, design/plugin switches
+             for screenshots. -->
+        <receiver
+            android:name=".DebugReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
 
         <!-- No androidx.startup provider: nothing may run at process start that we didn't ask for.
              profileinstaller is triggered by its receiver (scripts/dev-install.ps1 and macrobenchmark). -->

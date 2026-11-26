@@ -4,13 +4,6 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
-// Phase 1 experiment switches (see gradle.properties). Build-time so R8 drops the unused branch.
-val sessionProcess = providers.gradleProperty("flick.sessionProcess").getOrElse("same")
-val uiToolkit = providers.gradleProperty("flick.ui").getOrElse("compose")
-val reuseView = providers.gradleProperty("flick.reuse").getOrElse("true").toBoolean()
-require(sessionProcess in setOf("same", "separate")) { "flick.sessionProcess must be same|separate" }
-require(uiToolkit in setOf("compose", "views")) { "flick.ui must be compose|views" }
-
 android {
     namespace = "dev.flick"
     compileSdk {
@@ -22,14 +15,7 @@ android {
         minSdk = 36
         targetSdk = 37
         versionCode = 1
-        versionName = "0.1"
-
-        // Same process = default process name. Separate = ":session".
-        manifestPlaceholders["sessionProcess"] = if (sessionProcess == "separate") ":session" else "dev.flick"
-        buildConfigField("boolean", "SEPARATE_PROCESS", (sessionProcess == "separate").toString())
-        buildConfigField("boolean", "UI_COMPOSE", (uiToolkit == "compose").toString())
-        buildConfigField("boolean", "REUSE_VIEW", reuseView.toString())
-        buildConfigField("String", "EXPERIMENT", "\"$sessionProcess-$uiToolkit-${if (reuseView) "reuse" else "rebuild"}\"")
+        versionName = "1.0"
     }
 
     buildTypes {
@@ -49,7 +35,7 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = true
+        buildConfig = false
         aidl = false
         shaders = false
         resValues = false

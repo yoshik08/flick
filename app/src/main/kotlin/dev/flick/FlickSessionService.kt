@@ -4,12 +4,7 @@ import android.os.Bundle
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 
+/** Same process as FlickInteractionService (Phase 1 decision), so the index is already in memory. */
 class FlickSessionService : VoiceInteractionSessionService() {
-
-    override fun onCreate() {
-        super.onCreate()
-        if (BuildConfig.SEPARATE_PROCESS) AppStore.ensureLoaded(this)
-    }
-
     override fun onNewSession(args: Bundle?): VoiceInteractionSession = FlickSession(this)
 }

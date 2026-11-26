@@ -1,18 +1,12 @@
 <#
 Build, install, re-apply the assistant role, compile, and print the role holder.
 
-  scripts\dev-install.ps1                       # release, same process, Compose, reused view
-  scripts\dev-install.ps1 -Process separate     # Phase 1 experiment A
-  scripts\dev-install.ps1 -Ui views             # experiment B
-  scripts\dev-install.ps1 -Rebuild              # experiment C (new view tree every show)
+  scripts\dev-install.ps1                       # release build
   scripts\dev-install.ps1 -Compile speed        # full AOT instead of profile-guided
   scripts\dev-install.ps1 -SkipBuild            # reinstall the last APK
 #>
 param(
     [ValidateSet('release', 'debug')] [string]$BuildType = 'release',
-    [ValidateSet('same', 'separate')] [string]$Process = 'same',
-    [ValidateSet('compose', 'views')] [string]$Ui = 'compose',
-    [switch]$Rebuild,
     [ValidateSet('speed-profile', 'speed', 'none')] [string]$Compile = 'speed-profile',
     [switch]$SkipBuild
 )
@@ -20,8 +14,7 @@ param(
 
 $bt = (Get-Culture).TextInfo.ToTitleCase($BuildType)
 if (-not $SkipBuild) {
-    $reuse = if ($Rebuild) { 'false' } else { 'true' }
-    Invoke-Gradle ":app:assemble$bt" "-Pflick.sessionProcess=$Process" "-Pflick.ui=$Ui" "-Pflick.reuse=$reuse" |
+    Invoke-Gradle ":app:assemble$bt" |
         Where-Object { $_ -match 'BUILD|error|e: |FAIL' }
 }
 $apk = Join-Path $Root "app\build\outputs\apk\$BuildType\app-$BuildType.apk"

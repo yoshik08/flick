@@ -14,4 +14,9 @@
         <item name="android:enforceStatusBarContrast">false</item>
         <item name="android:windowSoftInputMode">stateAlwaysVisible|adjustResize</item>
     </style>
+
+    <style name="Flick.Settings" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
 </resources>
