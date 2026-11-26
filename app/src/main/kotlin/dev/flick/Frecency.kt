@@ -29,13 +29,15 @@ internal object Frecency {
         val next = HashMap(recs)
         next[key] = Rec(value(key, now) + 1.0, now)
         recs = next
-        val file = file(context)
-        Io.handler.post { save(file, next) }
+        Io.handler.post { save(saveFile ?: file(context), next) } // file resolved on Io, not the launch path
     }
+
+    @Volatile private var saveFile: File? = null
 
     /** Io thread, at service start. */
     fun load(context: Context) {
         val f = file(context)
+        saveFile = f
         if (!f.exists()) return
         val map = HashMap<String, Rec>()
         f.forEachLine { line ->

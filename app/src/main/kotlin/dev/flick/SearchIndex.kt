@@ -52,9 +52,9 @@ internal object SearchIndex {
         if (started) return
         started = true
         app = context.applicationContext
-        IconCache.init(app)
         Io.handler.post {
             Trace.beginSection("Flick.indexStart")
+            IconCache.init(app)
             val t = System.nanoTime()
             imeHeightPx = prefs().getInt(KEY_IME, 0)
             Frecency.load(app)
@@ -105,8 +105,7 @@ internal object SearchIndex {
     private fun publish(list: List<AppEntry>) {
         val padded = if (padding > list.size) list + synthetic(padding - list.size, list.firstOrNull()?.user) else list
         apps = padded
-        recomputeSuggestions(padded, notify = false)
-        IconCache.preload(suggestions) // suggestions must be drawable on frame 1
+        recomputeSuggestions(padded, notify = false) // icons loaded before suggestions are published
         Io.main.post { listener?.invoke() }
         // Then everything else, still on the Io thread, so results never pop in while typing.
         IconCache.preload(padded.filter { it.version != 0 }.take(IconCache.PRELOAD_LIMIT))
@@ -114,12 +113,12 @@ internal object SearchIndex {
 
     private fun recomputeSuggestions(list: List<AppEntry>, notify: Boolean) {
         val now = System.currentTimeMillis()
-        suggestions = list.sortedWith(compareByDescending<AppEntry> { Frecency.value(it.key, now) }.thenBy { it.match.norm })
+        val next = list.sortedWith(compareByDescending<AppEntry> { Frecency.value(it.key, now) }.thenBy { it.match.norm })
             .take(SUGGESTIONS)
-        if (notify) {
-            IconCache.preload(suggestions)
-            Io.main.post { listener?.invoke() }
-        }
+        // Suggestions must be drawable on frame 1: load their icons BEFORE publishing them.
+        IconCache.preload(next)
+        suggestions = next
+        if (notify) Io.main.post { listener?.invoke() }
     }
 
     private fun queryLauncher(): List<AppEntry> {
@@ -141,11 +140,12 @@ internal object SearchIndex {
         val f = File(app.filesDir, SNAPSHOT)
         if (!f.exists()) return emptyList()
         val users = app.getSystemService(UserManager::class.java)
+        val bySerial = HashMap<Long, UserHandle?>() // one binder call per profile, not per app
         return f.readLines().mapNotNull { line ->
             val p = line.split('\t')
             if (p.size != 5) return@mapNotNull null
             val serial = p[2].toLong()
-            val user = users.getUserForSerialNumber(serial) ?: return@mapNotNull null
+            val user = bySerial.getOrPut(serial) { users.getUserForSerialNumber(serial) } ?: return@mapNotNull null
             val c = ComponentName(p[0], p[1])
             AppEntry(key(c, serial), p[4], c, user, p[3].toInt(), MatchKey.of(p[4]))
         }

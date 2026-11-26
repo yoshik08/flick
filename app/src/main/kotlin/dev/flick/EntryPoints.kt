@@ -45,12 +45,16 @@ class FlickTileService : TileService() {
 
 /**
  * Benchmarks and screenshots only. Protected by android.permission.DUMP, so only the shell (adb) can
- * send it:  adb shell am broadcast -n dev.flick/.DebugReceiver --ei pad 300 --es design ink --es plugins settings,web
+ * send it:  adb shell am broadcast -n dev.flick/.DebugReceiver --ei pad 300 --es plugins settings,web
  */
 class DebugReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        intent.getStringExtra("design")?.let { Design.currentId = it }
         if (intent.hasExtra("pad")) SearchIndex.debugPad(intent.getIntExtra("pad", 0))
+        if (intent.getBooleanExtra("gc", false)) { // leak checks: count only objects that are really alive
+            Runtime.getRuntime().gc()
+            System.runFinalization()
+            Runtime.getRuntime().gc()
+        }
         intent.getStringExtra("plugins")?.let { ids ->
             PluginRegistry.ensureLoaded(context)
             val wanted = ids.split(',').filter { it.isNotBlank() }.toSet()
@@ -59,6 +63,6 @@ class DebugReceiver : BroadcastReceiver() {
                 if (PluginRegistry.isOn(info.id) != on) PluginRegistry.setOn(info.id, on)
             }
         }
-        Log.i(Perf.TAG, "debug: design=${Design.currentId} apps=${SearchIndex.apps.size} plugins=${PluginRegistry.enabled.map { it.id }}")
+        Log.i(Perf.TAG, "debug: apps=${SearchIndex.apps.size} plugins=${PluginRegistry.enabled.map { it.id }}")
     }
 }

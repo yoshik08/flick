@@ -11,25 +11,24 @@ import java.io.File
 
 /**
  * App icons decoded once at display size as HARDWARE bitmaps (no decode or texture upload on the hot
- * path). Memory: LRU of ~60 icons. Disk: PNG per app version, so a cold process never asks
- * PackageManager to render icons for the suggestions.
+ * path). Memory: LRU keyed by app + version (an update never shows a stale icon). Disk: PNG per app
+ * version, so a cold process never asks PackageManager to render icons for the suggestions.
  */
 internal object IconCache {
-    /** All of this phone's ~90 launcher apps fit, so typing never shows a placeholder or pays a decode. */
+    /** This phone has 89 launcher apps; all fit, so typing never shows a placeholder or pays a decode. */
     private const val MAX_ICONS = 128
-
     const val PRELOAD_LIMIT = MAX_ICONS - 8
 
     private val mem = LruCache<String, Bitmap>(MAX_ICONS)
-    private val inFlight = HashSet<String>() // Io thread only
     private lateinit var app: Context
     private lateinit var dir: File
     private var iconPx = 0
     private var dpi = 0
 
-    /** Main thread: new icons arrived (panel bumps a state counter to redraw). */
+    /** Main thread: new icons arrived (panel bumps a state counter to redraw placeholders). */
     @Volatile var onLoaded: (() -> Unit)? = null
 
+    /** Io thread (does file-system work). */
     fun init(context: Context) {
         app = context
         dir = File(context.cacheDir, "icons").apply { mkdirs() }
@@ -38,41 +37,41 @@ internal object IconCache {
     }
 
     /** Main thread. Null = not loaded yet; call [request]. */
-    fun get(e: AppEntry): Bitmap? = mem.get(e.key)
+    fun get(e: AppEntry): Bitmap? = mem.get(memKey(e))
 
     /** Main thread. Loads off-thread and calls [onLoaded] on main when done. */
     fun request(e: AppEntry) {
-        if (mem.get(e.key) != null) return
+        if (mem.get(memKey(e)) != null) return
         Io.handler.post {
-            if (!inFlight.add(e.key)) return@post
-            val b = load(e)
-            inFlight.remove(e.key)
-            if (b != null) {
-                mem.put(e.key, b)
-                Io.main.post { onLoaded?.invoke() }
-            }
+            // Several placeholders may ask for the same icon before it lands: load it once.
+            if (mem.get(memKey(e)) == null) load(e)?.let { mem.put(memKey(e), it) } ?: return@post
+            Io.main.post { onLoaded?.invoke() }
         }
     }
 
-    /** Io thread: make these drawable before they're needed (suggestions, at service start). */
+    /** Io thread: make these drawable before they're needed. */
     fun preload(entries: List<AppEntry>) {
-        for (e in entries) if (mem.get(e.key) == null) load(e)?.let { mem.put(e.key, it) }
+        var loaded = 0
+        for (e in entries) {
+            if (mem.get(memKey(e)) == null) load(e)?.let { mem.put(memKey(e), it); loaded++ }
+        }
+        if (loaded > 0) Io.main.post { onLoaded?.invoke() }
     }
 
     /** Memory pressure: keep only what the next instant open draws. */
     fun trimTo(keep: List<AppEntry>) {
-        val kept = keep.mapNotNull { e -> mem.get(e.key)?.let { e.key to it } }
+        val kept = keep.mapNotNull { e -> mem.get(memKey(e))?.let { memKey(e) to it } }
         mem.evictAll()
         for ((k, b) in kept) mem.put(k, b)
     }
 
     fun pruneDisk(live: List<AppEntry>) {
-        val names = live.mapTo(HashSet()) { fileName(it) }
+        val names = live.mapTo(HashSet()) { memKey(it) }
         dir.listFiles()?.forEach { if (it.name !in names) it.delete() }
     }
 
     private fun load(e: AppEntry): Bitmap? {
-        val f = File(dir, fileName(e))
+        val f = File(dir, memKey(e))
         if (f.exists()) {
             BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE })?.let { return it }
         }
@@ -88,5 +87,6 @@ internal object IconCache {
         return hw
     }
 
-    private fun fileName(e: AppEntry) = "${e.key.hashCode()}_${e.version}.png"
+    /** Memory key == disk file name: app + version. */
+    private fun memKey(e: AppEntry) = "${e.key.hashCode()}_${e.version}.png"
 }

@@ -168,7 +168,16 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         showToken++
     }
 
-    fun hide() = PluginRunner.cancel()
+    /**
+     * Reset now, while the window is hidden, so the next show's first frame has nothing to recompose, and
+     * drop what the next instant open doesn't need (plugin results; in-flight plugin work).
+     */
+    fun hide() {
+        PluginRunner.cancel()
+        if (query.text.isNotEmpty()) query.clearText()
+        if (sections.isNotEmpty()) sections = emptyList()
+        drag.floatValue = 0f
+    }
 
     fun onIndexChanged() {
         suggestions = SearchIndex.suggestions

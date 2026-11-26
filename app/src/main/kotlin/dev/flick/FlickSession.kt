@@ -1,6 +1,5 @@
 package dev.flick
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -80,16 +79,21 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
             val wm = context.getSystemService(WindowManager::class.java)
             blurOn = wm.isCrossWindowBlurEnabled
             p.blurAvailable = blurOn
-            wm.addCrossWindowBlurEnabledListener(context.mainExecutor) { on ->
+            // Process-wide registry: must be removed in onDestroy or it leaks this session.
+            val l = java.util.function.Consumer<Boolean> { on ->
                 blurOn = on
                 panel?.blurAvailable = on
                 if (!on) applyBlur(0)
             }
+            wm.addCrossWindowBlurEnabledListener(context.mainExecutor, l)
+            blurListener = l
             return p.view
         } finally {
             Trace.endSection()
         }
     }
+
+    private var blurListener: java.util.function.Consumer<Boolean>? = null
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         Trace.beginSection("Flick.onShow")
@@ -120,6 +124,9 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
     override fun onDestroy() {
         SearchIndex.setListener(null)
         IconCache.onLoaded = null
+        blurListener?.let { context.getSystemService(WindowManager::class.java).removeCrossWindowBlurEnabledListener(it) }
+        blurListener = null
+        panel = null
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         super.onDestroy()
         Log.i(Perf.TAG, "session destroyed after $shows shows")
@@ -154,8 +161,9 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
             try {
                 context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 return
-            } catch (e: ActivityNotFoundException) {
-                Log.w(Perf.TAG, "no activity for $i")
+            } catch (e: RuntimeException) {
+                // ActivityNotFound or a SecurityException: never let a result row kill the shared process.
+                Log.w(Perf.TAG, "can't start $i: $e")
             }
         }
     }

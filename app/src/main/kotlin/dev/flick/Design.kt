@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Design tokens: color, type, shape, material, motion. One file; Phase 3 directions are instances. */
+/** Design tokens: color, type, shape, material, motion. The one design-token file (Phase 3: Frost). */
 internal class Palette(
     val panel: Color,
     val field: Color,
@@ -63,7 +63,7 @@ internal class Design(
 
     companion object {
         /**
-         * Frost (chosen): calm and premium. The screen behind blurs in with the spring; a translucent
+         * Frost: calm and premium. The screen behind blurs in with the spring; a translucent
          * panel floats on it; app icons are the hero. Neutral greys, one cool accent.
          */
         val FROST = Design(
@@ -81,64 +81,11 @@ internal class Design(
             fieldSize = 18.sp, titleSize = 16.sp, subtitleSize = 13.sp, labelSize = 12.sp, headerSize = 12.sp,
             titleWeight = FontWeight.Medium, headerTracking = 0.6.sp,
             gridIcon = 56.dp, rowIcon = 40.dp, rowHeight = 56.dp, fieldHeight = 52.dp,
-            blurDp = 24.dp,
+            blurDp = 40.dp,
             enterDurationS = 0.4f, enterRise = 24.dp, enterScaleFrom = 0.96f, enterAlphaFrom = 0.55f,
         )
 
-        /** Ink: fast and graphic. Solid near-black / paper-white, tighter radii, bold type, snappier motion. */
-        val INK = Design(
-            id = "ink",
-            light = Palette(
-                panel = Color(0xFFFAFAF7), field = Color(0xFFEDEDE8), text = Color(0xFF0A0A0A), secondary = Color(0xFF55554F),
-                accent = Color(0xFF0A0A0A), selected = Color(0xFFE2F86B), scrim = Color(0xFF000000), scrimAlpha = 0.22f,
-            ),
-            dark = Palette(
-                panel = Color(0xFF0B0B0D), field = Color(0xFF1B1B1F), text = Color(0xFFF2F2F2), secondary = Color(0xFF8C8C94),
-                accent = Color(0xFFE2F86B), selected = Color(0x33E2F86B), scrim = Color(0xFF000000), scrimAlpha = 0.55f,
-            ),
-            panelRadius = 20.dp, fieldRadius = 14.dp, rowRadius = 10.dp, iconRadiusFraction = 0.22f,
-            margin = 8.dp, panelPadding = 12.dp, gap = 6.dp,
-            fieldSize = 19.sp, titleSize = 16.sp, subtitleSize = 12.sp, labelSize = 11.sp, headerSize = 11.sp,
-            titleWeight = FontWeight.SemiBold, headerTracking = 1.2.sp,
-            gridIcon = 52.dp, rowIcon = 36.dp, rowHeight = 52.dp, fieldHeight = 52.dp,
-            blurDp = 0.dp,
-            enterDurationS = 0.3f, enterRise = 16.dp, enterScaleFrom = 0.98f, enterAlphaFrom = 0.6f,
-        )
-
-        /** Tint: soft and friendly. Solid panel tinted from the wallpaper accent, pill field, airy spacing. */
-        fun tint(context: Context): Design {
-            val r = context.resources
-            fun sys(id: Int) = Color(r.getColor(id, null))
-            return Design(
-                id = "tint",
-                light = Palette(
-                    panel = sys(android.R.color.system_accent1_50), field = sys(android.R.color.system_accent1_100),
-                    text = sys(android.R.color.system_neutral1_900), secondary = sys(android.R.color.system_neutral2_600),
-                    accent = sys(android.R.color.system_accent1_600), selected = sys(android.R.color.system_accent1_200),
-                    scrim = sys(android.R.color.system_neutral1_900), scrimAlpha = 0.25f,
-                ),
-                dark = Palette(
-                    panel = sys(android.R.color.system_accent1_900), field = sys(android.R.color.system_accent1_800),
-                    text = sys(android.R.color.system_neutral1_50), secondary = sys(android.R.color.system_neutral2_200),
-                    accent = sys(android.R.color.system_accent1_200), selected = sys(android.R.color.system_accent1_700),
-                    scrim = Color.Black, scrimAlpha = 0.45f,
-                ),
-                panelRadius = 28.dp, fieldRadius = 100.dp, rowRadius = 20.dp, iconRadiusFraction = 0.5f,
-                margin = 16.dp, panelPadding = 20.dp, gap = 12.dp,
-                fieldSize = 18.sp, titleSize = 17.sp, subtitleSize = 13.sp, labelSize = 12.sp, headerSize = 13.sp,
-                titleWeight = FontWeight.Normal, headerTracking = 0.sp,
-                gridIcon = 58.dp, rowIcon = 44.dp, rowHeight = 60.dp, fieldHeight = 56.dp,
-                blurDp = 0.dp,
-                enterDurationS = 0.5f, enterRise = 32.dp, enterScaleFrom = 0.94f, enterAlphaFrom = 0.5f,
-            )
-        }
-
-        @Volatile var currentId = "frost"
-
-        fun current(context: Context): Design = when (currentId) {
-            "ink" -> INK
-            "tint" -> tint(context)
-            else -> FROST
-        }
+        /** Phase 3 pick. Ink and Tint are in git history (commit 243fcf3) and perf/phase3 sheets. */
+        fun current(@Suppress("UNUSED_PARAMETER") context: Context): Design = FROST
     }
 }

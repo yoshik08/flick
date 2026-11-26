@@ -31,28 +31,38 @@ It opens instantly, finds things, launches them, and disappears.
 
 - `FlickInteractionService` : VoiceInteractionService. The system keeps it bound (process at oom_adj 100,
   "visible") while Flick is the assistant. `onReady` disables assist structure/screenshot collection and
-  starts `AppStore` loading (Phase 2 turns AppStore into `SearchIndex` + icon cache). `onPrepareToShowSession` = T0.
-- `FlickSessionService` + `FlickSession` : VoiceInteractionSession. The system keeps the session and its
-  window across hide/show, so the view tree is built once and REUSED; a show only resets state.
-- Process: SAME process as the service (measured: separate = same warm speed, 3x slower cold, +6 MB, and the
-  session process idles at oom_adj 900 so it gets killed).
-- UI toolkit: Compose by default (passes budget). Views measured ~4 ms faster p50, -6 MB, 1.5 MB smaller APK.
-  The user picks at the end of Phase 1; `Panel`/`ViewPanel` and the `flick.*` Gradle switches are
-  experiment scaffolding to delete once chosen.
+  starts `SearchIndex`; `onPrepareToShowSession` = T0; `onTrimMemory` trims icons; `open()` = fallback entry.
+- `FlickSessionService` + `FlickSession` : VoiceInteractionSession, SAME process as the service (Phase 1:
+  separate = equal warm, 3x slower cold, +6 MB, idles at oom_adj 900). The system keeps the session and
+  window across hide/show, so the view tree is built once and REUSED; hide resets state, show draws.
+- `SearchIndex` (Io thread): on-disk snapshot → LauncherApps refresh → LauncherApps.Callback. `Matcher`
+  ranks (prefix > word-start > initials > subsequence, then `Frecency`, then alphabetical). `IconCache`:
+  HARDWARE bitmaps, LRU 128 + PNG disk cache, all preloaded off the hot path.
+- `Plugin` is the only interface. `AppsPlugin` is sync on main; `PluginRegistry` instantiates optional
+  plugins (`Plugins.kt`) only when on; `PluginRunner` runs them on threads, 150 ms deadline.
+- UI: Compose (`SearchPanel`), tokens in `Design.kt` (Frost). The ComposeView covers only the panel + the
+  keyboard gap; the dim is a plain View background, so typing never redraws the full screen.
 - Open motion (`Choreo`, `Springs`): panel anchored on frame 1 where it rests (above the keyboard's final top,
-  height remembered in `AppStore.imeHeightPx`); entrance = one critically damped spring (Apple WWDC23 style:
-  duration 0.4 s, bounce 0) on layer properties only. The keyboard uses the system animation; the UI
-  thread must stay idle during it because InsetsController drives the keyboard from OUR UI thread.
-- Modules: `:app`, `:benchmark`, `:baselineprofile`. Nothing else.
+  height remembered in `SearchIndex.imeHeightPx`); entrance = one critically damped spring (Apple WWDC23:
+  duration 0.4 s, bounce 0) on layer properties + progressive window background blur. The keyboard uses
+  the system animation; the UI thread must stay idle during it (InsetsController drives it from OUR thread).
+- Entry points: assistant gesture; `OpenFlickActivity` trampoline for the launcher shortcut and the QS tile
+  (`FlickTileService`); `SettingsActivity` = launcher icon; `DebugReceiver` (adb-only, DUMP permission).
+- Modules: `:app`, `:benchmark` (OpenBenchmark, TypingBenchmark), `:baselineprofile`. Nothing else.
 
 ## Commands (Windows; PowerShell scripts in `scripts/`, all dot-source `scripts/env.ps1`)
 
 - Gradle MUST run from `C:\Kalej\flick` (a junction to this folder): Java can't load jars from a path
   containing `!`. Git Bash resolves the junction back, so run Gradle from PowerShell. JDK 21 is set by env.ps1.
-- Build + install + re-apply assistant role + compile: `scripts\dev-install.ps1` (flags: `-Process separate`,
-  `-Ui views`, `-Rebuild`, `-Compile speed`, `-BuildType debug`, `-SkipBuild`)
+- Build + install + re-apply assistant role + compile: `scripts\dev-install.ps1` (`-Compile speed`,
+  `-BuildType debug`, `-SkipBuild`)
 - Unit tests: `.\gradlew.bat :app:testDebugUnitTest` (AGP 9 has no release unit-test task)
-- Warm/cold open timing (no instrumentation, a11y off): `scripts\measure-opens.ps1 [-Cold] [-N 20]`
+- Baseline + startup profile (phone connected): `.\gradlew.bat :app:generateBaselineProfile` → `app/src/release/generated/`
+- Warm/cold open timing (no instrumentation, a11y off): `scripts\measure-opens.ps1 -Swipe [-Cold] [-N 20]`
+- T_key (300-entry index, real Gboard key taps): `scripts\measure-keys.ps1 [-Plugins 'settings,web,play']`
+- Light/dark screenshots of the 4 states: `scripts\design-shots.ps1` → `perf\phase3\`
+- adb-only switches: `adb shell am broadcast -n dev.flick/.DebugReceiver --ei pad 300 --es plugins 'settings,web'`
+- Let the phone cool between long benchmark runs (CPU hit ~90 °C after an hour and numbers doubled).
 - Macrobenchmark (trace-based T_show + slice breakdown in logcat tag FlickBench): `scripts\bench.ps1 [-Test coldOpen]`
 - Idle PSS + oom_adj after 60 s: `scripts\pss.ps1`
 - Open Flick: `adb shell input keyevent KEYCODE_ASSIST` (verified). Dismiss: `adb shell input tap 540 250`.
@@ -65,7 +75,11 @@ It opens instantly, finds things, launches them, and disappears.
 
 - A ComposeView in the session window (no Activity) crashes with "ViewTreeLifecycleOwner not found"
   unless you set the Lifecycle and SavedStateRegistry owners on the root view yourself.
-- Reinstalling the APK can clear the default-assistant setting, so `dev-install.sh` must re-apply it.
+- Reinstalling the APK can clear the default-assistant setting, so `dev-install.ps1` re-applies it.
+- `RoleManager.createRequestRoleIntent(ROLE_ASSISTANT)` isn't honoured here; onboarding falls back to
+  `Settings.ACTION_VOICE_INPUT_SETTINGS` (the "Default digital assistant" screen).
+- Hardware Enter must be intercepted (`onPreviewKeyEvent`), or Compose "clicks" whichever row has focus.
+- PowerShell passes `-Plugins settings,web` as an ARRAY (joined with spaces); quote it: `'settings,web'`.
 - The assistant role REQUIRES `android:recognitionService` in `xml/interaction_service.xml` (logcat:
   "AssistantRoleBehavior: ... unqualified voice interaction service"). It is declared EMPTY on purpose:
   a real stub would make the system switch the default speech recognizer to Flick and break voice input.

@@ -6,7 +6,7 @@ contact sheet per direction (<design>-sheet.png). Restores the phone's dark-mode
   scripts\design-shots.ps1                    # frost, ink, tint
   scripts\design-shots.ps1 -Designs frost
 #>
-param([string[]]$Designs = @('frost', 'ink', 'tint'))
+param([string[]]$Designs = @('frost')) # Ink/Tint were removed after Phase 3 (git 243fcf3)
 . "$PSScriptRoot\env.ps1"
 $ErrorActionPreference = 'Continue' # adb pull reports success on stderr
 Add-Type -AssemblyName System.Drawing

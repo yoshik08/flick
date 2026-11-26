@@ -148,10 +148,21 @@ internal object PluginRunner {
             deliver(emptyList())
             return
         }
+        // One delivery per query (one recomposition): when every plugin has answered, or at the deadline
+        // with whatever arrived. Late or stale answers are dropped.
         val results = arrayOfNulls<Section>(plugins.size)
+        var pending = plugins.size // main thread only
+        var delivered = false
+        val flush = {
+            if (!delivered && gen == generation.get()) {
+                delivered = true
+                deliver(results.filterNotNull().filter { it.hits.isNotEmpty() })
+            }
+        }
         val start = SystemClock.uptimeMillis()
         plugins.forEachIndexed { i, p ->
             pool.execute {
+                if (gen != generation.get()) return@execute // a newer keystroke or a hide already superseded this
                 val hits = try {
                     p.search(query, PluginRegistry.limitOf(p))
                 } catch (t: Throwable) {
@@ -161,15 +172,16 @@ internal object PluginRunner {
                 val took = SystemClock.uptimeMillis() - start
                 Io.main.post {
                     if (gen != generation.get()) return@post
-                    if (took > DEADLINE_MS) {
+                    if (delivered) {
                         Log.w(Perf.TAG, "plugin ${p.id} missed deadline: ${took}ms")
                         return@post
                     }
                     results[i] = Section(p.id, p.title, hits)
-                    deliver(results.filterNotNull().filter { it.hits.isNotEmpty() })
+                    if (--pending == 0) flush()
                 }
             }
         }
+        Io.main.postDelayed(flush, DEADLINE_MS)
     }
 
     fun cancel() {
