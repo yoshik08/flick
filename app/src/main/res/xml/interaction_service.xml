@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+recognitionService: AssistantRoleBehavior rejects the service without the attribute
+("Package dev.flick has an unqualified voice interaction service", Phase 1 logcat). It's declared
+EMPTY on purpose: a real stub RecognitionService would make the system switch the device's default
+speech recognizer (voice_recognition_service) to Flick and break voice input in other apps.
+With an empty value the system keeps the current recognizer (Google's).
+-->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:recognitionService=""
+    android:sessionService="dev.flick.FlickSessionService"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false"
+    android:supportsLocalInteraction="false" />

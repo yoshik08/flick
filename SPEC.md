@@ -5,13 +5,18 @@ A Spotlight-style universal search for Android. Swipe diagonally in from either 
 panel is on screen within 50 ms showing your apps. Type, launch, and it's gone.
 
 ## Target device (personal build: one phone first)
-OnePlus Nord 4 (CPH2661). Claude confirms every value over adb in Phase 1 and corrects anything that's wrong:
-- SoC / RAM: Snapdragon 7+ Gen 3 / _ GB (read it from `/proc/meminfo`)
-- Android 16 (API 36), OxygenOS 16 (exact build: _)
-- Display: 120 Hz AMOLED, so **one frame = 8.3 ms**. T_key ≤ 8.3 ms. The open and close animations
-  must hold 120 Hz (check the active rate in `dumpsys SurfaceFlinger` while Flick is open).
+OnePlus Nord 4 (CPH2661, device OP5E93L1, CPH2661IN). Confirmed over adb on 2026-11-26:
+- SoC / RAM: Snapdragon 7+ Gen 3 (SM7675) / 8 GB (MemTotal 7,494,456 kB)
+- Android 16 (API 36), OxygenOS 16.0.5 (build CPH2661_16.0.5.1302(EX01))
+- Display: 1240×2772 physical, running at an override of 1080×2414 @ 480 dpi. 120 Hz AMOLED (modes 120/90/60),
+  so **one frame = 8.3 ms**. T_key ≤ 8.3 ms. The open and close animations must hold 120 Hz (check the
+  active rate in `dumpsys SurfaceFlinger` while Flick is open).
+- Navigation: gesture navigation is on (`navigation_mode=2`).
+- Current assistant role holder before Flick: `com.devrinth.launchpad` (LaunchPad).
 - Corner swipe: OxygenOS has a "Digital assistant" corner-swipe toggle under System navigation → Gestures.
   Phase 1 verifies that it opens the default assistant role holder (Flick) and not Google specifically.
+- The phone is debloated (see `next update working/`); `com.oplus.battery` is removed, which may change
+  background-kill behaviour. Phase 1 measures survival on this exact setup.
 
 OnePlus-specific risks:
 - OxygenOS kills background processes aggressively, and firmware updates can reset battery settings.

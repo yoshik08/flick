@@ -1,0 +1,4 @@
+<resources>
+    <!-- Icons are decoded once at exactly this size, off the hot path. -->
+    <dimen name="flick_icon">56dp</dimen>
+</resources>

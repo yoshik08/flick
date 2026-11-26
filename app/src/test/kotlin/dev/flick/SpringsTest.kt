@@ -1,0 +1,46 @@
+package dev.flick
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SpringsTest {
+    private val d = Springs.ENTER_DURATION_S
+
+    @Test fun startsAtRest() {
+        assertEquals(0f, Springs.criticallyDamped(0f, d), 0f)
+        assertEquals(0f, Springs.criticallyDamped(-1f, d), 0f)
+    }
+
+    @Test fun neverOvershoots_andIsMonotonic() {
+        var prev = 0f
+        for (i in 1..240) { // 2 s at 120 Hz
+            val p = Springs.criticallyDamped(i / 120f, d)
+            assertTrue("overshoot at frame $i: $p", p <= 1f)
+            assertTrue("went backwards at frame $i", p >= prev)
+            prev = p
+        }
+    }
+
+    @Test fun perceptualDurationMeansAlmostThere() {
+        assertTrue(Springs.criticallyDamped(d, d) > 0.98f)
+    }
+
+    @Test fun settlesWithinOneAndAHalfDurations() {
+        assertTrue(Springs.settled(Springs.criticallyDamped(d * 1.5f, d)))
+        assertTrue(!Springs.settled(Springs.criticallyDamped(d, d)))
+    }
+
+    @Test fun evenSpacing_noFrameMovesMoreThanAFewPixelsOver24dp() {
+        // 24 dp at 480 dpi = 72 px. Apple-like motion: no lurches. Peak step must stay small.
+        val px = 72f
+        var maxStep = 0f
+        var prev = 0f
+        for (i in 1..120) {
+            val p = Springs.criticallyDamped(i / 120f, d)
+            maxStep = maxOf(maxStep, (p - prev) * px)
+            prev = p
+        }
+        assertTrue("max step $maxStep px", maxStep < 4f)
+    }
+}

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Flick</string>
+    <string name="search_hint">Search apps</string>
+</resources>

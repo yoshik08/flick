@@ -29,30 +29,60 @@ It opens instantly, finds things, launches them, and disappears.
 
 ## Architecture (Phase 1 finalizes this section, so keep it current)
 
-- `FlickInteractionService` : VoiceInteractionService. The system keeps it running while Flick is the
-  selected assistant. It owns the in-memory `SearchIndex` and the icon cache.
-- `FlickSessionService` + `FlickSession` : VoiceInteractionSession, which holds the panel UI.
-- Process strategy (same process as the service, or a separate one): Phase 1 decides this from measurements.
-- UI toolkit: Compose, unless the Phase 1 numbers fail the budget.
+- `FlickInteractionService` : VoiceInteractionService. The system keeps it bound (process at oom_adj 100,
+  "visible") while Flick is the assistant. `onReady` disables assist structure/screenshot collection and
+  starts `AppStore` loading (Phase 2 turns AppStore into `SearchIndex` + icon cache). `onPrepareToShowSession` = T0.
+- `FlickSessionService` + `FlickSession` : VoiceInteractionSession. The system keeps the session and its
+  window across hide/show, so the view tree is built once and REUSED; a show only resets state.
+- Process: SAME process as the service (measured: separate = same warm speed, 3x slower cold, +6 MB, and the
+  session process idles at oom_adj 900 so it gets killed).
+- UI toolkit: Compose by default (passes budget). Views measured ~4 ms faster p50, -6 MB, 1.5 MB smaller APK.
+  The user picks at the end of Phase 1; `Panel`/`ViewPanel` and the `flick.*` Gradle switches are
+  experiment scaffolding to delete once chosen.
+- Open motion (`Choreo`, `Springs`): panel anchored on frame 1 where it rests (above the keyboard's final top,
+  height remembered in `AppStore.imeHeightPx`); entrance = one critically damped spring (Apple WWDC23 style:
+  duration 0.4 s, bounce 0) on layer properties only. The keyboard uses the system animation; the UI
+  thread must stay idle during it because InsetsController drives the keyboard from OUR UI thread.
 - Modules: `:app`, `:benchmark`, `:baselineprofile`. Nothing else.
 
-## Commands (fill in real ones as they come to exist)
+## Commands (Windows; PowerShell scripts in `scripts/`, all dot-source `scripts/env.ps1`)
 
-- Build: `./gradlew :app:assembleDebug` · Release: `./gradlew :app:assembleRelease`
-- Unit tests: `./gradlew :app:testDebugUnitTest`
-- Install and re-apply the assistant role: `scripts/dev-install.sh` (written in Phase 1)
-- Open Flick from the shell: `adb shell input keyevent KEYCODE_ASSIST` (verify this in Phase 1)
-- Look at the screen: `adb exec-out screencap -p > /tmp/flick.png`, then Read the PNG
-- Memory: `adb shell dumpsys meminfo <package>`
-- The Google `android` CLI is available for creating projects, running apps, and `android layout` / `android screen`
+- Gradle MUST run from `C:\Kalej\flick` (a junction to this folder): Java can't load jars from a path
+  containing `!`. Git Bash resolves the junction back, so run Gradle from PowerShell. JDK 21 is set by env.ps1.
+- Build + install + re-apply assistant role + compile: `scripts\dev-install.ps1` (flags: `-Process separate`,
+  `-Ui views`, `-Rebuild`, `-Compile speed`, `-BuildType debug`, `-SkipBuild`)
+- Unit tests: `.\gradlew.bat :app:testDebugUnitTest` (AGP 9 has no release unit-test task)
+- Warm/cold open timing (no instrumentation, a11y off): `scripts\measure-opens.ps1 [-Cold] [-N 20]`
+- Macrobenchmark (trace-based T_show + slice breakdown in logcat tag FlickBench): `scripts\bench.ps1 [-Test coldOpen]`
+- Idle PSS + oom_adj after 60 s: `scripts\pss.ps1`
+- Open Flick: `adb shell input keyevent KEYCODE_ASSIST` (verified). Dismiss: `adb shell input tap 540 250`.
+  `cmd voiceinteraction hide/show` are NOT usable from shell (needs ACCESS_VOICE_INTERACTION_SERVICE).
+- Screenshot: from Git Bash `adb exec-out screencap -p > file.png` (PowerShell `>` corrupts binary output)
+- Per-open log: `adb logcat -s FlickPerf` (one `open` line per show with T0→frame breakdown)
+- Retrace a release crash: `cmdline-tools\latest\bin\retrace.bat app\build\outputs\mapping\release\mapping.txt crash.txt`
 
 ## Gotchas
 
 - A ComposeView in the session window (no Activity) crashes with "ViewTreeLifecycleOwner not found"
   unless you set the Lifecycle and SavedStateRegistry owners on the root view yourself.
 - Reinstalling the APK can clear the default-assistant setting, so `dev-install.sh` must re-apply it.
-- If Flick is missing from the "Default digital assistant" list, check `adb logcat | grep -i AssistantRoleBehavior`.
-  The voice_interaction meta-data is required, and a RecognitionService may be too.
+- The assistant role REQUIRES `android:recognitionService` in `xml/interaction_service.xml` (logcat:
+  "AssistantRoleBehavior: ... unqualified voice interaction service"). It is declared EMPTY on purpose:
+  a real stub would make the system switch the default speech recognizer to Flick and break voice input.
+- Inside `ComposeView(...).apply { setContent { X() } }`, never name a composable `Content()`: it resolves
+  to ComposeView.Content() and recurses until StackOverflowError.
+- The macrobenchmark's UiAutomation turns accessibility ON in Flick (Compose then builds semantics), so its
+  numbers run a few ms high. Headline T_show numbers come from `measure-opens.ps1` (a11y off).
+- A show while the panel is already visible draws no new frame; Perf ignores it (otherwise the next cursor
+  blink gets timed).
+- Measure with the real gesture: `measure-opens.ps1 -Swipe` (`input swipe 15 2400 300 2120 70` triggers the
+  corner gesture). Touch boost makes it ~2x faster than KEYCODE_ASSIST, which is the no-boost worst case.
+- Don't drive the keyboard with `controlWindowInsetsAnimation`: it races the system's own show-on-focus
+  (ImeTracker: PHASE_WM_ABORT_SHOW_IME_POST_LAYOUT / onCancelled PHASE_CLIENT_ON_CONTROLS_CHANGED) and the
+  keyboard then fails to open on alternate shows. Compose's BasicTextField with showKeyboardOnFocus=false
+  starts NO input connection at all. Two attempts failed in Phase 1; don't retry without a new idea.
+- Never read per-frame keyboard insets in composition (imePadding etc.): it relayouts every keyboard frame
+  on the thread that is animating the keyboard.
 - The corner swipe needs gesture navigation with "Swipe to invoke assistant" turned on, and some OEMs
   removed it. Never depend on the gesture alone in tests: use KEYCODE_ASSIST.
 - Package visibility: use a `<queries>` MAIN/LAUNCHER intent. Never add QUERY_ALL_PACKAGES.
