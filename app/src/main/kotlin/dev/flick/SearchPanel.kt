@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,10 +85,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -125,6 +131,8 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     private var indexTick by mutableIntStateOf(0)
     private var iconTick by mutableIntStateOf(0)
     private var sections by mutableStateOf<List<Section>>(emptyList())
+    /** Installed Ask AI apps (empty when the feature is off). Same instance until the set changes. */
+    private var aiTargets by mutableStateOf<List<AiTarget>>(emptyList())
     var blurAvailable by mutableStateOf(false)
 
     /** Entrance progress 0→1 and swipe-down offset (px). Read only in draw/layer lambdas. */
@@ -171,6 +179,7 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         if (p !== palette) palette = p
         val s = SearchIndex.suggestions
         if (s !== suggestions) suggestions = s
+        syncAi()
         if (query.text.isNotEmpty()) query.clearText()
         if (sections.isNotEmpty()) sections = emptyList()
         drag.floatValue = 0f
@@ -199,7 +208,13 @@ internal class SearchPanel(private val context: Context, private val session: Fl
 
     fun onIndexChanged() {
         suggestions = SearchIndex.suggestions
+        syncAi()
         indexTick++
+    }
+
+    private fun syncAi() {
+        val ai = if (Features.askAi) AskAi.targets else emptyList()
+        if (ai !== aiTargets) aiTargets = ai
     }
 
     fun onIconsLoaded() {
@@ -229,11 +244,18 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         }
     }
 
+    /** Enter / Go: the calculator result, else the top hit, else ask the first AI app. */
     private fun launchTop() {
         val q = query.text.toString()
         if (q.isBlank()) return
-        val top = AppsPlugin.search(q, 1).firstOrNull() ?: sections.firstOrNull()?.hits?.firstOrNull() ?: return
-        top.action(session)
+        if (Features.calculator) Calc.eval(q)?.let { copyResult(it); return }
+        val top = AppsPlugin.search(q, 1).firstOrNull() ?: sections.firstOrNull()?.hits?.firstOrNull()
+        if (top != null) top.action(session) else aiTargets.firstOrNull()?.let { AskAi.ask(session, it, q) }
+    }
+
+    private fun copyResult(result: String) {
+        AskAi.copy(context, result) // Android shows its own "Copied" confirmation
+        session.close()
     }
 
     // ---- Composables ----
@@ -290,7 +312,8 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         val windowPx = LocalWindowInfo.current.containerSize.height
         val topPx = WindowInsets.statusBars.getTop(density) + with(density) { 16.dp.roundToPx() }
         val restPx = maxOf(imeTargetPx, nav.getBottom(density))
-        val fieldPx = with(density) { (d.fieldHeight + d.gap).roundToPx() }
+        val aiPx = if (aiTargets.isEmpty()) 0 else with(density) { (d.aiBarHeight + d.gap).roundToPx() }
+        val fieldPx = with(density) { (d.fieldHeight + d.gap).roundToPx() } + aiPx
         val maxCard = with(density) { (windowPx - restPx - marginPx - fieldPx - topPx).coerceAtLeast(0).toDp() }
         val focus = remember { FocusRequester() }
         val scope = rememberCoroutineScope()
@@ -356,6 +379,11 @@ internal class SearchPanel(private val context: Context, private val session: Fl
             ) {
                 ResultsCard(d, pal, maxCard)
                 Spacer(Modifier.height(d.gap))
+                val ai = aiTargets
+                if (ai.isNotEmpty()) {
+                    AskAiBar(ai, d, pal)
+                    Spacer(Modifier.height(d.gap))
+                }
                 SearchField(d, pal, focus)
             }
         }
@@ -395,13 +423,18 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     @Composable
     private fun SuggestionGrid(d: Design, pal: Palette) {
         val list = suggestions
+        val haptic = LocalHapticFeedback.current
         val label = remember(d, pal) { TextStyle(color = pal.text, fontSize = d.labelSize, textAlign = TextAlign.Center) }
         Column(Modifier.padding(horizontal = d.panelPadding / 2, vertical = d.panelPadding)) {
             for (row in 0 until 2) {
                 Row(Modifier.fillMaxWidth()) {
                     for (col in 0 until 4) {
                         val e = list.getOrNull(row * 4 + col)
-                        val click = if (e != null) Modifier.clickable { session.launchApp(e) } else Modifier
+                        val click = if (e != null) {
+                            Modifier.combinedClickable(onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); session.appInfo(e) }) { session.launchApp(e) }
+                        } else {
+                            Modifier
+                        }
                         Column(
                             Modifier.weight(1f).clip(RoundedCornerShape(d.rowRadius)).then(click).padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -426,10 +459,16 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         val tick = indexTick
         val appLimit = if (PluginRegistry.enabled.isEmpty()) 6 else 4
         val apps = remember(q, tick) { AppsPlugin.search(q, appLimit) }
+        val calc = if (Features.calculator) remember(q) { Calc.eval(q) } else null
         val others = sections
         val styles = remember(d, pal) { RowStyles(d, pal) }
+        // Scrolling is enabled only when the rows overflow. An enabled scroller reports "waiting for slop" to
+        // every clickable inside it, and Compose then holds each row's press highlight for the 100 ms tap
+        // timeout; disabled, the highlight lands in the same frame as the finger. (maxValue is Int.MAX_VALUE
+        // until first measured: treating that as "fits" avoids a second composition on the first keystroke.)
+        val scroll = rememberScrollState()
         Column(
-            Modifier.verticalScroll(rememberScrollState(), reverseScrolling = true).padding(d.panelPadding / 2),
+            Modifier.verticalScroll(scroll, enabled = scroll.maxValue in 1 until Int.MAX_VALUE, reverseScrolling = true).padding(d.panelPadding / 2),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             // Furthest from the thumb first: later plugin sections, then earlier ones, then Apps.
@@ -440,13 +479,28 @@ internal class SearchPanel(private val context: Context, private val session: Fl
             if (apps.isNotEmpty()) {
                 if (others.isNotEmpty()) key("apps") { Header(AppsPlugin.title, styles) }
                 // key(): a row that survives a keystroke keeps its composition and is skipped.
-                apps.asReversed().forEachIndexed { i, hit -> key(hit.key) { ResultRow(hit, top = i == apps.lastIndex, d, pal, styles) } }
-            } else if (others.isEmpty()) {
-                BasicText(
-                    "No apps match “$q”",
-                    style = styles.subtitle,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
-                )
+                // The highlighted row is what Enter does: the calculator result when there is one.
+                apps.asReversed().forEachIndexed { i, hit -> key(hit.key) { ResultRow(hit, top = calc == null && i == apps.lastIndex, d, pal, styles) } }
+            }
+            if (calc != null) {
+                // Nearest the field. Tap or Enter copies the result.
+                key("calc") {
+                    ResultRow(Hit("calc", calc, subtitle = "Tap to copy", glyph = R.drawable.g_calc) { copyResult(calc) }, top = true, d, pal, styles, styles.answer)
+                }
+            } else if (apps.isEmpty() && others.isEmpty()) {
+                val ai = aiTargets.firstOrNull()
+                if (ai != null) {
+                    // Nothing to launch: the highlighted row is what Go does, ask the first AI app.
+                    key("ask") {
+                        val hit = Hit(
+                            "ask", "Ask ${ai.provider.name}", subtitle = "“${q.trim()}”", app = ai.app,
+                            onLongPress = { s -> AskAi.copyAndOpen(s, ai, q) },
+                        ) { s -> AskAi.ask(s, ai, q) }
+                        ResultRow(hit, top = true, d, pal, styles)
+                    }
+                } else {
+                    BasicText("No apps match “$q”", style = styles.subtitle, modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp))
+                }
             }
         }
     }
@@ -456,6 +510,8 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         val subtitle = TextStyle(color = pal.secondary, fontSize = d.subtitleSize, textAlign = TextAlign.Center)
         val subtitleStart = TextStyle(color = pal.secondary, fontSize = d.subtitleSize)
         val header = TextStyle(color = pal.secondary, fontSize = d.headerSize, letterSpacing = d.headerTracking)
+        /** Calculator answer: the hero of its row, tabular figures. */
+        val answer = TextStyle(color = pal.text, fontSize = d.answerSize, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
     }
 
     @Composable
@@ -464,22 +520,35 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     }
 
     @Composable
-    private fun ResultRow(hit: Hit, top: Boolean, d: Design, pal: Palette, s: RowStyles) {
+    private fun ResultRow(hit: Hit, top: Boolean, d: Design, pal: Palette, s: RowStyles, titleStyle: TextStyle = s.title) {
+        val app = hit.app
+        val haptic = LocalHapticFeedback.current
         Row(
             Modifier
                 .fillMaxWidth()
                 .height(d.rowHeight)
                 .clip(RoundedCornerShape(d.rowRadius))
                 .background(if (top) pal.selected else Color.Transparent)
-                .clickable { hit.action(session) }
+                .then(
+                    if (app != null || hit.onLongPress != null) {
+                        Modifier.combinedClickable(
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val long = hit.onLongPress
+                                if (long != null) long(session) else if (app != null) session.appInfo(app)
+                            },
+                        ) { hit.action(session) }
+                    } else {
+                        Modifier.clickable { hit.action(session) }
+                    },
+                )
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val app = hit.app
             if (app != null) AppIcon(app, d.rowIcon, d, pal) else GlyphTile(hit.glyph, d.rowIcon, d, pal)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                BasicText(hit.title, style = s.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(hit.title, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (hit.subtitle != null) BasicText(hit.subtitle, style = s.subtitleStart, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             for (a in hit.secondary) {
@@ -514,6 +583,50 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     private fun Glyph(id: Int, size: Dp, tint: Color) {
         val filter = remember(tint) { ColorFilter.tint(tint) }
         Image(painterResource(id), contentDescription = null, modifier = Modifier.size(size), colorFilter = filter)
+    }
+
+    /**
+     * Ask AI: its own card between the results and the field, one tap from the thumb. Tap = send the typed
+     * query to that app (or just open it when the field is empty); long-press = copy the query and open.
+     * Reads no query state in composition, so typing never recomposes it.
+     */
+    @Composable
+    private fun AskAiBar(targets: List<AiTarget>, d: Design, pal: Palette) {
+        val haptic = LocalHapticFeedback.current
+        val label = remember(d, pal) { TextStyle(color = pal.text, fontSize = d.titleSize, fontWeight = d.titleWeight) }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(d.aiBarHeight)
+                .clip(RoundedCornerShape(d.fieldRadius))
+                .background(pal.panel)
+                .clickable(interactionSource = null, indication = null) {}
+                .padding(start = 16.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Glyph(R.drawable.g_sparkle, 20.dp, pal.accent)
+            Spacer(Modifier.width(10.dp))
+            BasicText("Ask AI", style = label, maxLines = 1, modifier = Modifier.weight(1f))
+            for (t in targets) {
+                key(t.provider.pkg) {
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    AskAi.copyAndOpen(session, t, query.text.toString())
+                                },
+                            ) { AskAi.ask(session, t, query.text.toString()) }
+                            .semantics { contentDescription = "Ask ${t.provider.name}" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AppIcon(t.app, d.aiIcon, d, pal)
+                    }
+                }
+            }
+        }
     }
 
     @Composable

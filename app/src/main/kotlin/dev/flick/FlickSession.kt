@@ -185,15 +185,29 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
     }
 
     internal fun startIntent(intent: Intent, fallback: Intent? = null) {
+        if (!tryStartIntent(intent) && fallback != null) tryStartIntent(fallback)
+    }
+
+    /** Hides, then starts [intent]. False if nothing could take it (the caller may fall back). */
+    internal fun tryStartIntent(intent: Intent): Boolean {
         close()
-        for (i in listOfNotNull(intent, fallback)) {
-            try {
-                context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                return
-            } catch (e: RuntimeException) {
-                // ActivityNotFound or a SecurityException: never let a result row kill the shared process.
-                Log.w(Perf.TAG, "can't start $i: $e")
-            }
+        return try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (e: RuntimeException) {
+            // ActivityNotFound or a SecurityException: never let a result row kill the shared process.
+            Log.w(Perf.TAG, "can't start $intent: $e")
+            false
+        }
+    }
+
+    /** Long-press on an app: its system App info page (LauncherApps covers work-profile apps too). */
+    internal fun appInfo(app: AppEntry) {
+        close()
+        try {
+            context.getSystemService(LauncherApps::class.java).startAppDetailsActivity(app.component, app.user, null, null)
+        } catch (e: RuntimeException) {
+            Log.w(Perf.TAG, "app info failed: ${app.component}: $e")
         }
     }
 }

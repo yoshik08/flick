@@ -1,0 +1,5 @@
+# Hand-written rules, merged with the profile generated on the phone (src/release/generated).
+# Every Flick class and method is AOT-compiled at install, including code added since the generated
+# profile was last refreshed on the device (v1.1 + v1.2 work was done without the phone).
+HSPLdev/flick/**;->**(**)**
+Ldev/flick/**;

@@ -14,8 +14,8 @@ android {
         applicationId = "dev.flick"
         minSdk = 36
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         // One target phone (arm64): don't ship Compose's native graphics-path lib for 3 other ABIs.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -48,6 +48,12 @@ android {
     }
 
     testOptions.unitTests.isReturnDefaultValues = true
+    testOptions.unitTests.isIncludeAndroidResources = true // PanelShotTest renders real resources
+    testOptions.unitTests.all { test ->
+        // `-Pflick.shots=1` renders panel screenshots into perf/shots (skipped otherwise).
+        test.systemProperty("flick.shots", providers.gradleProperty("flick.shots").getOrElse(""))
+        test.systemProperty("flick.shotsDir", rootProject.layout.projectDirectory.dir("perf/shots").asFile.path)
+    }
 }
 
 dependencies {
@@ -61,4 +67,6 @@ dependencies {
     "baselineProfile"(project(":baselineprofile"))
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.test.core)
 }

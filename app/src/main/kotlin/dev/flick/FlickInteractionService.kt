@@ -43,8 +43,8 @@ class FlickInteractionService : VoiceInteractionService() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-            IconCache.trimTo(SearchIndex.suggestions)
-            Log.i(Perf.TAG, "trimMemory level=$level: icon cache trimmed to suggestions")
+            IconCache.trimTo(SearchIndex.suggestions + AskAi.targets.map { it.app })
+            Log.i(Perf.TAG, "trimMemory level=$level: icon cache trimmed to suggestions + Ask AI")
         }
     }
 

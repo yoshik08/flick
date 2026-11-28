@@ -59,6 +59,7 @@ internal object SearchIndex {
             imeHeightPx = prefs().getInt(KEY_IME, 0)
             Frecency.load(app)
             PluginRegistry.ensureLoaded(app)
+            Features.ensureLoaded(app)
             val snap = readSnapshot()
             if (snap.isNotEmpty()) publish(snap)
             val fresh = queryLauncher()
@@ -105,8 +106,11 @@ internal object SearchIndex {
     private fun publish(list: List<AppEntry>) {
         val padded = if (padding > list.size) list + synthetic(padding - list.size, list.firstOrNull()?.user) else list
         apps = padded
+        AskAi.resolve(app, padded) // its icons are preloaded inside, before the targets are published
         recomputeSuggestions(padded, notify = false) // icons loaded before suggestions are published
         Io.main.post { listener?.invoke() }
+        // Shape every label now so typing finds them in the text layout cache (TextWarmup).
+        TextWarmup.run(app, padded.map { it.label } + AskAi.PROVIDERS.map { "Ask ${it.name}" })
         // Then the most-used apps, still on the Io thread, so likely results don't pop in while typing.
         val now = System.currentTimeMillis()
         IconCache.preload(

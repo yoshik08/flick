@@ -15,6 +15,8 @@ internal class Hit(
     val app: AppEntry? = null,
     val glyph: Int = 0,
     val secondary: List<RowAction> = emptyList(),
+    /** Long-press. Null on an app row = its App info page. */
+    val onLongPress: ((FlickSession) -> Unit)? = null,
     val action: (FlickSession) -> Unit,
 )
 

@@ -43,6 +43,7 @@ internal class Design(
     val subtitleSize: TextUnit,
     val labelSize: TextUnit,
     val headerSize: TextUnit,
+    val answerSize: TextUnit,
     val titleWeight: FontWeight,
     val headerTracking: TextUnit,
     // Sizes.
@@ -50,6 +51,9 @@ internal class Design(
     val rowIcon: Dp,
     val rowHeight: Dp,
     val fieldHeight: Dp,
+    /** Ask AI card: height and its app icons. */
+    val aiBarHeight: Dp,
+    val aiIcon: Dp,
     // Material: progressive cross-window background blur, max radius (0 = solid panel).
     val blurDp: Dp,
     // Motion (Springs: critically damped, bounce 0).
@@ -82,9 +86,9 @@ internal class Design(
             ),
             panelRadius = 32.dp, fieldRadius = 24.dp, rowRadius = 16.dp, iconRadiusFraction = 0.24f,
             margin = 12.dp, panelPadding = 16.dp, gap = 8.dp,
-            fieldSize = 18.sp, titleSize = 16.sp, subtitleSize = 13.sp, labelSize = 12.sp, headerSize = 12.sp,
+            fieldSize = 18.sp, titleSize = 16.sp, subtitleSize = 13.sp, labelSize = 12.sp, headerSize = 12.sp, answerSize = 22.sp,
             titleWeight = FontWeight.Medium, headerTracking = 0.6.sp,
-            gridIcon = 56.dp, rowIcon = 40.dp, rowHeight = 56.dp, fieldHeight = 52.dp,
+            gridIcon = 56.dp, rowIcon = 40.dp, rowHeight = 56.dp, fieldHeight = 52.dp, aiBarHeight = 56.dp, aiIcon = 34.dp,
             blurDp = 40.dp,
             // v1.1 "snappy": shorter spring, shorter travel (16 dp keeps every frame's step under 4 px).
             enterDurationS = Springs.ENTER_DURATION_S, enterRise = 16.dp, enterScaleFrom = 0.97f, enterAlphaFrom = 0.6f,

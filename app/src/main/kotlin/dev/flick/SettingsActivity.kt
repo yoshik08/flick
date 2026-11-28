@@ -75,6 +75,7 @@ class SettingsActivity : Activity(), LifecycleOwner, SavedStateRegistryOwner {
         savedState.performRestore(savedInstanceState)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         PluginRegistry.ensureLoaded(this) // the service may never have run yet (fresh install)
+        Features.ensureLoaded(this)
         window.setDecorFitsSystemWindows(false)
         window.decorView.setViewTreeLifecycleOwner(this)
         window.decorView.setViewTreeSavedStateRegistryOwner(this)
@@ -197,6 +198,58 @@ class SettingsActivity : Activity(), LifecycleOwner, SavedStateRegistryOwner {
             }
             message?.let { BasicText(it, style = small.copy(color = c.accent), modifier = Modifier.padding(start = 4.dp)) }
             BasicText("Results from sources lower in this list appear further from the search field.", style = small, modifier = Modifier.padding(start = 4.dp))
+            BasicText("EXTRAS", style = header, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+            Card(c) {
+                PluginRow("Ask AI", aiNote(), Features.askAi, enabled = true, c = c, onToggle = { Features.setAskAi(this@SettingsActivity, it); tick++ })
+                if (Features.askAi) {
+                    AskAi.ordered().forEachIndexed { i, p ->
+                        val note = when {
+                            !installed(p.pkg) -> "Not installed"
+                            i == firstInstalledIndex() -> "Go asks this one when nothing matches"
+                            else -> "Installed"
+                        }
+                        OrderRow(p.name, note, c,
+                            onUp = { Features.moveAi(this@SettingsActivity, p.pkg, -1); tick++ },
+                            onDown = { Features.moveAi(this@SettingsActivity, p.pkg, +1); tick++ })
+                    }
+                }
+                PluginRow(
+                    "Calculator", "Type 12*7 or 15% * 80 and the answer shows up. Tap it, or press Go, to copy it.",
+                    Features.calculator, enabled = true, c = c, onToggle = { Features.setCalculator(this@SettingsActivity, it); tick++ },
+                )
+            }
+            BasicText("Long-press any app in Flick to open its App info.", style = small, modifier = Modifier.padding(start = 4.dp))
+            BasicText("Flick $version", style = small, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+        }
+    }
+
+    private val version by lazy {
+        try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: PackageManager.NameNotFoundException) { "" }
+    }
+
+    /** Settings only (the panel uses the index): is this Ask AI app installed? */
+    private fun installed(pkg: String) =
+        try { packageManager.getApplicationInfo(pkg, 0); true } catch (_: PackageManager.NameNotFoundException) { false }
+
+    private fun firstInstalledIndex() = AskAi.ordered().indexOfFirst { installed(it.pkg) }
+
+    private fun aiNote(): String {
+        val base = "Tap an AI app above the search field to send it what you typed. Long-press copies it and opens the app."
+        return if (AskAi.PROVIDERS.none { installed(it.pkg) }) "$base None of them is installed yet." else base
+    }
+
+    @Composable
+    private fun OrderRow(title: String, note: String, c: Colors, onUp: () -> Unit, onDown: () -> Unit) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 32.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                BasicText(title, style = TextStyle(color = c.text, fontSize = 15.sp))
+                BasicText(note, style = TextStyle(color = c.secondary, fontSize = 12.sp))
+            }
+            Arrow("↑", c, onUp)
+            Arrow("↓", c, onDown)
         }
     }
 

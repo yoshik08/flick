@@ -9,12 +9,17 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
-    <!-- Package visibility for launcher apps only. Never QUERY_ALL_PACKAGES. -->
+    <!-- Package visibility for launcher apps (+ the 4 Ask AI apps). Never QUERY_ALL_PACKAGES. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Ask AI: resolve each app's text share target. -->
+        <package android:name="com.openai.chatgpt" />
+        <package android:name="com.anthropic.claude" />
+        <package android:name="com.google.android.apps.bard" />
+        <package android:name="com.facebook.aura" />
     </queries>
 
     <application

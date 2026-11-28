@@ -40,6 +40,11 @@ It opens instantly, finds things, launches them, and disappears.
 - `SearchIndex` (Io thread): on-disk snapshot → LauncherApps refresh → LauncherApps.Callback. `Matcher`
   ranks (prefix > word-start > initials > subsequence, then `Frecency`, then alphabetical). `IconCache`:
   HARDWARE bitmaps (DMA-BUF, not in PSS), LRU 60 + PNG disk cache, 48 most-used preloaded off the hot path.
+- Extras (not plugins, no permissions, Settings → Extras, both default ON at the user's request): `AskAi`
+  (ChatGPT/Claude/Gemini/Muse card above the field; share target resolved on Io at index publish, icons
+  preloaded before targets publish; tap = ACTION_SEND text, fallback/long-press = clipboard + open) and
+  `Calc` (inline calculator, early-exit char scan per keystroke). `Features` holds the switches + AI order.
+  `TextWarmup` pre-shapes all labels on Io (Minikin word cache) after each publish.
 - `Plugin` is the only interface. `AppsPlugin` is sync on main; `PluginRegistry` instantiates optional
   plugins (`Plugins.kt`) only when on; `PluginRunner` runs them on threads, 150 ms deadline.
 - UI: Compose (`SearchPanel`), tokens in `Design.kt` (Frost). The ComposeView covers only the panel + the
@@ -65,6 +70,9 @@ It opens instantly, finds things, launches them, and disappears.
 - Light/dark screenshots of the 4 states: `scripts\design-shots.ps1` → `perf\phase3\`
 - adb-only switches: `adb shell am broadcast -n dev.flick/.DebugReceiver --ei pad 300 --es plugins 'settings,web'`
 - Let the phone cool between long benchmark runs (CPU hit ~90 °C after an hour and numbers doubled).
+- Screenshots WITHOUT the phone (Robolectric native graphics, real SearchPanel + SettingsActivity, fake
+  index via reflection): `.\gradlew.bat :app:testDebugUnitTest --tests dev.flick.PanelShotTest -Pflick.shots=1`
+  → `perf/shots/`. Skipped in normal test runs.
 - Macrobenchmark (trace-based T_show + slice breakdown in logcat tag FlickBench): `scripts\bench.ps1 [-Test coldOpen]`
 - Idle PSS + oom_adj after 60 s: `scripts\pss.ps1`
 - Open Flick: `adb shell input keyevent KEYCODE_ASSIST` (verified). Dismiss: `adb shell input tap 540 250`.
@@ -80,6 +88,10 @@ It opens instantly, finds things, launches them, and disappears.
 - Reinstalling the APK can clear the default-assistant setting, so `dev-install.ps1` re-applies it.
 - `RoleManager.createRequestRoleIntent(ROLE_ASSISTANT)` isn't honoured here; onboarding falls back to
   `Settings.ACTION_VOICE_INPUT_SETTINGS` (the "Default digital assistant" screen).
+- Compose 1.13 delays a clickable's press (100 ms) only if an ancestor gesture node is ENABLED and
+  "waiting" for slop (`hasWaitingParent`). Results enable verticalScroll only when overflowing.
+- `app/src/main/baselineProfiles/flick-code.txt` wildcards every dev.flick method into the profile (R8
+  expands + rewrites them). Keep it: it covers code the device-generated profile hasn't seen.
 - Hardware Enter must be intercepted (`onPreviewKeyEvent`), or Compose "clicks" whichever row has focus.
 - PowerShell passes `-Plugins settings,web` as an ARRAY (joined with spaces); quote it: `'settings,web'`.
 - The assistant role REQUIRES `android:recognitionService` in `xml/interaction_service.xml` (logcat:
