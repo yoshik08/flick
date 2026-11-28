@@ -16,8 +16,14 @@ import kotlin.math.exp
  * Positions are always computed from frame (vsync) timestamps so per-frame spacing is even.
  */
 internal object Springs {
-    /** Panel entrance: rise + scale + fade. WWDC23's snappy example duration, bounce 0. */
-    const val ENTER_DURATION_S = 0.4f
+    /**
+     * Panel entrance: rise + scale + fade, bounce 0. v1.1: 0.4 → 0.24 s. 74% there after 100 ms,
+     * settled (99.9%) at ~0.35 s, so the panel lands while the keyboard is still rising.
+     */
+    const val ENTER_DURATION_S = 0.24f
+
+    /** Swipe-down released short of dismissing: back to rest, carrying the finger's velocity. */
+    const val DRAG_BACK_DURATION_S = 0.28f
 
     const val FRAME_NS = 8_333_333L // 120 Hz panel on the target phone
 

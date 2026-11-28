@@ -3,10 +3,12 @@ package dev.flick
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Trace
 import android.service.voice.VoiceInteractionSession
 import android.util.Log
+import android.view.Display
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
@@ -71,6 +73,7 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
             // Compose needs these on the window's root view; there's no Activity to provide them.
             w.decorView.setViewTreeLifecycleOwner(this)
             w.decorView.setViewTreeSavedStateRegistryOwner(this)
+            requestPeakRefreshRate(w)
             Perf.attach(w)
             val p = SearchPanel(context, this)
             panel = p
@@ -95,9 +98,35 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
 
     private var blurListener: java.util.function.Consumer<Boolean>? = null
 
+    /**
+     * SPEC: open, close and typing must hold 120 Hz, and OxygenOS may run third-party windows slower.
+     * Ask for the panel's fastest mode at its current resolution. A static window attribute, set once
+     * before the window is first added, so a show pays nothing for it.
+     */
+    private fun requestPeakRefreshRate(w: android.view.Window) {
+        val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val now = display.mode
+        val peak = display.supportedModes
+            .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+            .maxByOrNull { it.refreshRate } ?: return
+        w.attributes = w.attributes.apply { preferredDisplayModeId = peak.modeId }
+        Log.i(Perf.TAG, "display mode ${peak.modeId} @ ${peak.refreshRate} Hz")
+    }
+
+    /** Set by [close]; cleared on show. Makes every dismiss path idempotent (launch, back, outside tap...). */
+    private var closing = false
+
+    /** Every user-initiated dismiss goes through here: hide once, in this frame. */
+    internal fun close() {
+        if (closing) return
+        closing = true
+        hide()
+    }
+
     override fun onShow(args: Bundle?, showFlags: Int) {
         Trace.beginSection("Flick.onShow")
         super.onShow(args, showFlags)
+        closing = false
         val sessionNew = shows++ == 0
         // Stays RESUMED while hidden: a hidden window doesn't draw, and resuming on show would cost time.
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
@@ -145,7 +174,7 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
 
     internal fun launchApp(app: AppEntry) {
         Trace.beginSection("Flick.launch")
-        hide() // never visible on top of the launched app's start animation
+        close() // never visible on top of the launched app's start animation
         try {
             context.getSystemService(LauncherApps::class.java).startMainActivity(app.component, app.user, null, null)
             SearchIndex.recordLaunch(app)
@@ -156,7 +185,7 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
     }
 
     internal fun startIntent(intent: Intent, fallback: Intent? = null) {
-        hide()
+        close()
         for (i in listOfNotNull(intent, fallback)) {
             try {
                 context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

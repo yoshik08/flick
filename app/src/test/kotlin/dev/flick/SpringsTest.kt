@@ -40,9 +40,18 @@ class SpringsTest {
         assertEquals(0f, Springs.criticallyDampedFrom(x0, 2000f, 2f, d), 0.5f)
     }
 
-    @Test fun evenSpacing_noFrameMovesMoreThanAFewPixelsOver24dp() {
-        // 24 dp at 480 dpi = 72 px. Apple-like motion: no lurches. Peak step must stay small.
-        val px = 72f
+    @Test fun snappy_mostOfTheWayIn100ms_settledBy400ms() {
+        assertTrue(Springs.criticallyDamped(0.1f, d) > 0.7f)
+        assertTrue(Springs.settled(Springs.criticallyDamped(0.4f, d)))
+    }
+
+    @Test fun designUsesTheSpringDuration() {
+        assertEquals(d, Design.FROST.enterDurationS, 0f)
+    }
+
+    @Test fun evenSpacing_noFrameMovesMoreThanAFewPixelsOverTheRise() {
+        // The rise at 480 dpi (3 px/dp). Apple-like motion: no lurches. Peak step must stay small.
+        val px = Design.FROST.enterRise.value * 3f
         var maxStep = 0f
         var prev = 0f
         for (i in 1..120) {

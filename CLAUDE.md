@@ -35,6 +35,8 @@ It opens instantly, finds things, launches them, and disappears.
 - `FlickSessionService` + `FlickSession` : VoiceInteractionSession, SAME process as the service (Phase 1:
   separate = equal warm, 3x slower cold, +6 MB, idles at oom_adj 900). The system keeps the session and
   window across hide/show, so the view tree is built once and REUSED; hide resets state, show draws.
+  Every dismiss goes through `FlickSession.close()` (idempotent per show). One back closes Flick: a keyboard
+  hide AFTER the keyboard finished opening this show = back (`SearchPanel.imeUp`); outside touch closes on DOWN.
 - `SearchIndex` (Io thread): on-disk snapshot → LauncherApps refresh → LauncherApps.Callback. `Matcher`
   ranks (prefix > word-start > initials > subsequence, then `Frecency`, then alphabetical). `IconCache`:
   HARDWARE bitmaps (DMA-BUF, not in PSS), LRU 60 + PNG disk cache, 48 most-used preloaded off the hot path.
@@ -43,8 +45,8 @@ It opens instantly, finds things, launches them, and disappears.
 - UI: Compose (`SearchPanel`), tokens in `Design.kt` (Frost). The ComposeView covers only the panel + the
   keyboard gap; the dim is a plain View background, so typing never redraws the full screen.
 - Open motion (`Choreo`, `Springs`): panel anchored on frame 1 where it rests (above the keyboard's final top,
-  height remembered in `SearchIndex.imeHeightPx`); entrance = one critically damped spring (Apple WWDC23:
-  duration 0.4 s, bounce 0) on layer properties + progressive window background blur. The keyboard uses
+  height remembered in `SearchIndex.imeHeightPx`); entrance = one critically damped spring (bounce 0, duration
+  0.24 s since v1.1; settles in ~0.35 s) on layer properties + progressive window background blur. The keyboard uses
   the system animation; the UI thread must stay idle during it (InsetsController drives it from OUR thread).
 - Entry points: assistant gesture; `OpenFlickActivity` trampoline for the launcher shortcut and the QS tile
   (`FlickTileService`); `SettingsActivity` = launcher icon; `DebugReceiver` (adb-only, DUMP permission).

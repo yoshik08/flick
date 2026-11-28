@@ -97,8 +97,8 @@ saves RAM but may start cold. Phase 1 measures both options and the user decides
 - Premium, calm, and fast-feeling. App icons are the hero. Use depth through a frosted or translucent panel
   where blur is available, and a solid tinted panel where it isn't.
 - Light and dark modes. Material You dynamic color may be used as an accent; the brand palette is the base.
-- Motion: the panel rises about 24 dp while fading and scaling from 0.96 to 1 on a critically damped spring
-  (no visible overshoot). Content is present on frame 1. Close is immediate. Respect the system
+- Motion: the panel rises about 16 dp while fading and scaling from 0.97 to 1 on a critically damped spring
+  (no visible overshoot), 0.24 s perceptual duration (v1.1 "snappy"; was 24 dp / 0.96 / 0.4 s). Content is present on frame 1. Close is immediate. Respect the system
   "Remove animations" setting.
 - Text contrast meets WCAG AA. Touch targets are ≥ 48 dp. Long app names truncate cleanly.
 - The user isn't a designer, so Claude proposes 3 directions as rendered images and the user picks one (Phase 3).

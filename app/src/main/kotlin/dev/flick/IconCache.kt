@@ -19,9 +19,13 @@ internal object IconCache {
      * SPEC: ~60 icons. HARDWARE bitmaps live in DMA-BUF, which `dumpsys meminfo` does NOT count in Flick's
      * PSS: each 168 px icon is ~113 KB, so 60 = ~6.8 MB on top of the reported PSS. The most-used ones are
      * preloaded; the rest decode from the disk cache in ~2 ms when first shown.
+     *
+     * v1.1: 60/48 → 100/96. The target phone has 89 launchable apps, so every real icon is resident
+     * before the gesture and none pops in from a placeholder while typing (~+4 MB DMA-BUF, not PSS).
+     * Memory pressure still trims to the 8 suggestions (onTrimMemory).
      */
-    private const val MAX_ICONS = 60
-    const val PRELOAD_LIMIT = 48
+    private const val MAX_ICONS = 100
+    const val PRELOAD_LIMIT = 96
 
     private val mem = LruCache<String, Bitmap>(MAX_ICONS)
     private lateinit var app: Context

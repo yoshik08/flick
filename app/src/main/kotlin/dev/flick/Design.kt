@@ -18,6 +18,8 @@ internal class Palette(
     val accent: Color,
     /** Top-hit highlight (the row Enter launches). */
     val selected: Color,
+    /** Press highlight: drawn the instant a finger lands on a row, no ripple or fade. */
+    val pressed: Color,
     val scrim: Color,
     val scrimAlpha: Float,
 )
@@ -70,11 +72,13 @@ internal class Design(
             id = "frost",
             light = Palette(
                 panel = Color(0xC7F8F9FB), field = Color(0xE6FFFFFF), text = Color(0xFF111216), secondary = Color(0xFF5E6270),
-                accent = Color(0xFF2F6BFF), selected = Color(0x1F2F6BFF), scrim = Color(0xFFE9ECF2), scrimAlpha = 0.28f,
+                accent = Color(0xFF2F6BFF), selected = Color(0x1F2F6BFF), pressed = Color(0x1A111216),
+                scrim = Color(0xFFE9ECF2), scrimAlpha = 0.28f,
             ),
             dark = Palette(
                 panel = Color(0xB31C1D22), field = Color(0xCC2A2C33), text = Color(0xFFF4F5F8), secondary = Color(0xFFA2A6B3),
-                accent = Color(0xFF7FA3FF), selected = Color(0x297FA3FF), scrim = Color(0xFF000000), scrimAlpha = 0.34f,
+                accent = Color(0xFF7FA3FF), selected = Color(0x297FA3FF), pressed = Color(0x24FFFFFF),
+                scrim = Color(0xFF000000), scrimAlpha = 0.34f,
             ),
             panelRadius = 32.dp, fieldRadius = 24.dp, rowRadius = 16.dp, iconRadiusFraction = 0.24f,
             margin = 12.dp, panelPadding = 16.dp, gap = 8.dp,
@@ -82,7 +86,8 @@ internal class Design(
             titleWeight = FontWeight.Medium, headerTracking = 0.6.sp,
             gridIcon = 56.dp, rowIcon = 40.dp, rowHeight = 56.dp, fieldHeight = 52.dp,
             blurDp = 40.dp,
-            enterDurationS = 0.4f, enterRise = 24.dp, enterScaleFrom = 0.96f, enterAlphaFrom = 0.55f,
+            // v1.1 "snappy": shorter spring, shorter travel (16 dp keeps every frame's step under 4 px).
+            enterDurationS = Springs.ENTER_DURATION_S, enterRise = 16.dp, enterScaleFrom = 0.97f, enterAlphaFrom = 0.6f,
         )
 
         /** Phase 3 pick. Ink and Tint are in git history (commit 243fcf3) and perf/phase3 sheets. */

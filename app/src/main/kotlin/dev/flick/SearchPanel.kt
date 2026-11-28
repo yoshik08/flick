@@ -10,6 +10,10 @@ import android.widget.FrameLayout
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -42,6 +46,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -64,6 +69,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -138,9 +147,16 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     // Not `Content()`: inside apply{} that name resolves to ComposeView.Content() and recurses forever.
     private val compose = ComposeView(context).apply { setContent { PanelContent() } }
 
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // the click listener below serves a11y
     val view: View = FrameLayout(context).apply {
         background = scrim
-        setOnClickListener { session.hide() } // tap outside the panel
+        // Outside the panel: gone the moment the finger lands, not on release (nothing out there to drag).
+        // Only touches the panel doesn't consume reach this view.
+        setOnTouchListener { _, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) session.close()
+            true
+        }
+        setOnClickListener { session.close() } // accessibility "double-tap to activate"
         addView(compose, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
     }
 
@@ -159,6 +175,7 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         if (sections.isNotEmpty()) sections = emptyList()
         drag.floatValue = 0f
         imeExpected = true
+        imeUp = false
         imeTargetPx = SearchIndex.imeHeightPx
         enter.floatValue = if (Choreo.motionEnabled()) 0f else 1f
         scrim.color = p.scrim.toArgb()
@@ -177,6 +194,7 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         if (query.text.isNotEmpty()) query.clearText()
         if (sections.isNotEmpty()) sections = emptyList()
         drag.floatValue = 0f
+        imeUp = false
     }
 
     fun onIndexChanged() {
@@ -188,14 +206,26 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         iconTick++
     }
 
+    /**
+     * The keyboard finished opening during this show. Only then does a keyboard hide mean "the user
+     * pressed back": an open that never got its keyboard (a cancelled IME show) must not close Flick.
+     */
+    private var imeUp = false
+
     override fun onImeStart(showing: Boolean) {
-        if (!showing) imeExpected = false // keyboard dismissed while open: ride down with it
+        if (showing) return
+        // One back = gone. Before v1.1 the first back only dropped the keyboard and a second closed Flick.
+        if (imeUp) session.close() else imeExpected = false // keyboard never fully up: ride down with it
     }
 
     override fun onImeEnd(showing: Boolean, finalPx: Int) {
         if (showing && finalPx > 0) {
             SearchIndex.rememberImeHeight(finalPx)
             imeTargetPx = finalPx
+            imeUp = true
+        } else if (finalPx == 0 && imeUp) {
+            // Predictive back drives the keyboard down as one controlled animation: close when it lands.
+            session.close()
         }
     }
 
@@ -248,8 +278,9 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         val nav = WindowInsets.navigationBars
         val marginPx = with(density) { d.margin.roundToPx() }
         val risePx = with(density) { d.enterRise.toPx() }
-        val dismissPx = with(density) { 96.dp.toPx() }
-        val flingPx = with(density) { 1200.dp.toPx() }
+        // v1.1: a shorter pull or a lighter flick is enough (was 96 dp / 1200 dp/s).
+        val dismissPx = with(density) { 72.dp.toPx() }
+        val flingPx = with(density) { 800.dp.toPx() }
         // Changes only when the resting position changes, read in the placement lambda (no recomposition).
         val anchor = remember(density) {
             derivedStateOf { Choreo.anchorPx(imeExpected, imeTargetPx, ime.getBottom(density), nav.getBottom(density)) }
@@ -268,6 +299,9 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         ShowEffect(focus)
         QueryEffect()
 
+        // Every clickable in the panel gets the instant press highlight instead of the grey debug overlay.
+        val press = remember(pal) { PressIndication(pal.pressed) }
+        CompositionLocalProvider(LocalIndication provides press) {
         // This ComposeView covers only the panel plus the space below it (keyboard area), not the whole
         // screen: typing re-records Compose's root, and HWUI redraws exactly that view's bounds.
         Column(
@@ -311,7 +345,7 @@ internal class SearchPanel(private val context: Context, private val session: Fl
                             onDragEnd = {
                                 val v = tracker.calculateVelocity().y
                                 if (drag.floatValue > dismissPx || v > flingPx) {
-                                    session.hide()
+                                    session.close()
                                 } else {
                                     springBack = scope.launch { springDragBack(v) }
                                 }
@@ -324,6 +358,7 @@ internal class SearchPanel(private val context: Context, private val session: Fl
                 Spacer(Modifier.height(d.gap))
                 SearchField(d, pal, focus)
             }
+        }
     }
 
     private suspend fun springDragBack(velocityPxPerS: Float) {
@@ -332,7 +367,7 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         while (true) {
             val done = withFrameNanos { t ->
                 if (start < 0) start = t
-                val x = Springs.criticallyDampedFrom(x0, velocityPxPerS, (t - start) / 1e9f, Springs.ENTER_DURATION_S)
+                val x = Springs.criticallyDampedFrom(x0, velocityPxPerS, (t - start) / 1e9f, Springs.DRAG_BACK_DURATION_S)
                 val settled = kotlin.math.abs(x) < 0.5f
                 drag.floatValue = if (settled) 0f else x.coerceAtLeast(0f)
                 settled
@@ -343,7 +378,8 @@ internal class SearchPanel(private val context: Context, private val session: Fl
 
     @Composable
     private fun ResultsCard(d: Design, pal: Palette, maxHeight: Dp) {
-        val text = query.text
+        // The card recomposes only when the field flips blank/non-blank; per keystroke only Results does.
+        val blank by remember { derivedStateOf { query.text.isBlank() } }
         Box(
             Modifier
                 .fillMaxWidth()
@@ -352,7 +388,7 @@ internal class SearchPanel(private val context: Context, private val session: Fl
                 .background(pal.panel)
                 .clickable(interactionSource = null, indication = null) {},
         ) {
-            if (text.isBlank()) SuggestionGrid(d, pal) else Results(text.toString(), d, pal)
+            if (blank) SuggestionGrid(d, pal) else Results(d, pal)
         }
     }
 
@@ -385,7 +421,8 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     }
 
     @Composable
-    private fun Results(q: String, d: Design, pal: Palette) {
+    private fun Results(d: Design, pal: Palette) {
+        val q = query.text.toString()
         val tick = indexTick
         val appLimit = if (PluginRegistry.enabled.isEmpty()) 6 else 4
         val apps = remember(q, tick) { AppsPlugin.search(q, appLimit) }
@@ -511,5 +548,42 @@ internal class SearchPanel(private val context: Context, private val session: Fl
                 }
             },
         )
+    }
+}
+
+/**
+ * Press feedback with zero latency and zero animation: the highlight is drawn in the frame the press
+ * lands and removed in the frame it lifts. No ripple, no fade (a fade still running when the panel
+ * hides on launch is wasted GPU work). Draws behind the row's content, inside the row's clip.
+ */
+internal class PressIndication(private val color: Color) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = Node(interactionSource, color)
+    override fun equals(other: Any?) = other is PressIndication && other.color == color
+    override fun hashCode() = color.hashCode()
+
+    private class Node(private val source: InteractionSource, private val color: Color) : Modifier.Node(), DrawModifierNode {
+        private var presses = 0
+
+        override fun onAttach() {
+            coroutineScope.launch {
+                source.interactions.collect { i ->
+                    when (i) {
+                        is PressInteraction.Press -> presses++
+                        is PressInteraction.Release, is PressInteraction.Cancel -> presses = maxOf(0, presses - 1)
+                        else -> return@collect
+                    }
+                    invalidateDraw()
+                }
+            }
+        }
+
+        override fun onDetach() {
+            presses = 0
+        }
+
+        override fun ContentDrawScope.draw() {
+            if (presses > 0) drawRect(color)
+            drawContent()
+        }
     }
 }
