@@ -2,7 +2,7 @@
 
 Claude keeps this file current and ≤ 60 lines. Replace content; don't append a log.
 
-State 2026-11-28: branch `vnext-reliability` (from v1.2.0 af221eb), version 1.3.0, NOT released, NOT pushed.
+State 2026-11-28: 1.3.0 released on GitHub (v1.3.0) at the user's request, merged to master.
 Built + tested locally WITHOUT the Nord (not connected). Every device-only item below is ⏳.
 
 ## vNext done (local evidence: 52 unit/Robolectric tests pass, 2 full reruns; release APK 2.0 MB)

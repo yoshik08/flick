@@ -15,7 +15,7 @@ Android 16 (API 36) and an arm64 device.
 
 <sub>Rendered from the real panel code, with placeholder icons. On the phone you see your actual app icons.</sub>
 
-## Coming in 1.3.0: reliability (built, not yet released or tested on the phone)
+## What's new in 1.3.0: reliability (not yet tested on the phone)
 
 - **A clean panel on every swipe.** The Ask AI card stays hidden until you type something, then appears
   above the search field. Clearing the field, or reopening Flick, hides it again and gives the space back.
