@@ -6,11 +6,14 @@ import android.graphics.Typeface
 import android.text.TextPaint
 import android.util.TypedValue
 
-/** The panel's non-plugin extras (Ask AI, calculator). Both on by default; switched in Settings. */
+/** The panel's non-plugin extras (Ask AI, calculator, icon launch). On by default; switched in Settings. */
 internal object Features {
     @Volatile var askAi = true
         private set
     @Volatile var calculator = true
+        private set
+    /** App launch animation: "scale" (scale up from the tapped icon), "clip" (clip reveal), "off" (system default). */
+    @Volatile var launchAnim = "scale"
         private set
     /** Ask AI order by package: the bar's order, and the first installed one is what Go asks. */
     @Volatile var aiOrder: List<String> = AskAi.PROVIDERS.map { it.pkg }
@@ -24,6 +27,7 @@ internal object Features {
         val p = prefs(context)
         askAi = p.getBoolean(KEY_AI, true)
         calculator = p.getBoolean(KEY_CALC, true)
+        launchAnim = p.getString(KEY_ANIM, "scale").takeIf { it in ANIMS } ?: "scale"
         val known = AskAi.PROVIDERS.map { it.pkg }
         val saved = p.getString(KEY_AI_ORDER, null)?.split(',')?.filter { it in known }.orEmpty()
         aiOrder = (saved + known).distinct()
@@ -36,14 +40,21 @@ internal object Features {
         val j = (i + delta).coerceIn(0, list.lastIndex)
         if (i < 0 || i == j) return
         list.add(j, list.removeAt(i))
-        aiOrder = list
+        aiOrder = list // AskAi.current() re-sorts on the next read; no re-resolve needed
         prefs(context).edit().putString(KEY_AI_ORDER, list.joinToString(",")).apply()
-        AskAi.reorder()
     }
 
     fun setAskAi(context: Context, on: Boolean) {
         askAi = on
         prefs(context).edit().putBoolean(KEY_AI, on).apply()
+        // Re-enabling refreshes now (no process restart); disabling drops in-flight work and the targets.
+        if (on) AskAi.requestRefresh(context.applicationContext) else AskAi.clear()
+    }
+
+    fun setLaunchAnim(context: Context, mode: String) {
+        if (mode !in ANIMS) return
+        launchAnim = mode
+        prefs(context).edit().putString(KEY_ANIM, mode).apply()
     }
 
     fun setCalculator(context: Context, on: Boolean) {
@@ -55,6 +66,8 @@ internal object Features {
     private const val KEY_AI = "askAi"
     private const val KEY_CALC = "calculator"
     private const val KEY_AI_ORDER = "aiOrder"
+    private const val KEY_ANIM = "launchAnim"
+    private val ANIMS = setOf("scale", "clip", "off")
 }
 
 /**

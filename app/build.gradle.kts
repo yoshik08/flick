@@ -14,8 +14,8 @@ android {
         applicationId = "dev.flick"
         minSdk = 36
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
         // One target phone (arm64): don't ship Compose's native graphics-path lib for 3 other ABIs.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -69,4 +69,8 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.test.core)
+    // Panel behaviour + screenshot tests (Robolectric): real Compose idling and on-screen assertions.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest) // ComponentActivity host, debug builds only
 }

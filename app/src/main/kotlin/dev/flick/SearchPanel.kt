@@ -130,10 +130,26 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     private var suggestions by mutableStateOf(SearchIndex.suggestions)
     private var indexTick by mutableIntStateOf(0)
     private var iconTick by mutableIntStateOf(0)
-    private var sections by mutableStateOf<List<Section>>(emptyList())
+    /** Plugin sections, tagged with the query and show they belong to. Rendered only for the current text. */
+    private class PluginResult(val query: String, val token: Int, val sections: List<Section>)
+    private var pluginResult by mutableStateOf<PluginResult?>(null)
     /** Installed Ask AI apps (empty when the feature is off). Same instance until the set changes. */
     private var aiTargets by mutableStateOf<List<AiTarget>>(emptyList())
+    /**
+     * The one decision for the Ask AI card (vNext): field non-blank AND a target available. Both the
+     * reserved height and the card itself read this, and it changes only when the Boolean flips, so typing
+     * letter by letter never remeasures the outer layout. Blank → zero height, whole row and spacer back.
+     */
+    private val showAi = derivedStateOf { showAskAi(query.text, aiTargets.isNotEmpty()) }
+    private var indexState by mutableStateOf(SearchIndex.state)
     var blurAvailable by mutableStateOf(false)
+
+    /** Where each visible app icon is (read only on tap/Go, for the icon-origin launch). */
+    private val anchors = IconAnchors()
+    /** Go pressed while this query's plugins were still running: act when they answer (≤ deadline). */
+    private var pendingGo: String? = null
+    private var entranceJob: Job? = null
+    private var springBack: Job? = null
 
     /** Entrance progress 0→1 and swipe-down offset (px). Read only in draw/layer lambdas. */
     private val enter = mutableFloatStateOf(1f)
@@ -180,8 +196,10 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         val s = SearchIndex.suggestions
         if (s !== suggestions) suggestions = s
         syncAi()
+        if (indexState != SearchIndex.state) indexState = SearchIndex.state
         if (query.text.isNotEmpty()) query.clearText()
-        if (sections.isNotEmpty()) sections = emptyList()
+        if (pluginResult != null) pluginResult = null
+        pendingGo = null
         drag.floatValue = 0f
         imeExpected = true
         imeUp = false
@@ -200,20 +218,36 @@ internal class SearchPanel(private val context: Context, private val session: Fl
      */
     fun hide() {
         PluginRunner.cancel()
+        // Per-show effects end with the show: the entrance spring and a drag spring-back stop driving a
+        // hidden window, and a pending Go can't fire into the next open.
+        entranceJob?.cancel()
+        springBack?.cancel()
+        pendingGo = null
         if (query.text.isNotEmpty()) query.clearText()
-        if (sections.isNotEmpty()) sections = emptyList()
+        if (pluginResult != null) pluginResult = null
+        enter.floatValue = 1f
         drag.floatValue = 0f
         imeUp = false
     }
 
+    /** A show while already visible: keep everything, just make sure the field has focus (keyboard). */
+    fun refocus() {
+        refocusToken++
+    }
+
+    private var refocusToken by mutableIntStateOf(0)
+
     fun onIndexChanged() {
         suggestions = SearchIndex.suggestions
+        if (indexState != SearchIndex.state) indexState = SearchIndex.state
         syncAi()
         indexTick++
     }
 
+    fun onAiChanged() = syncAi()
+
     private fun syncAi() {
-        val ai = if (Features.askAi) AskAi.targets else emptyList()
+        val ai = AskAi.current()
         if (ai !== aiTargets) aiTargets = ai
     }
 
@@ -244,14 +278,64 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         }
     }
 
-    /** Enter / Go: the calculator result, else the top hit, else ask the first AI app. */
+    /** This query's plugin sections, or null while they're still running (only when plugins are on). */
+    private fun sectionsFor(q: String): List<Section>? {
+        val r = pluginResult
+        return when {
+            r != null && r.query == q && r.token == showToken -> r.sections
+            PluginRegistry.enabled.isEmpty() -> emptyList()
+            else -> null
+        }
+    }
+
+    /** The current query's primary action (Primary.choose): what's highlighted, and what Go does. */
+    private fun choose(q: String, apps: List<Hit>, calc: String?, sections: List<Section>?): Primary<AiTarget, Hit> =
+        Primary.choose(
+            calc = calc,
+            topApp = apps.firstOrNull(),
+            optionalHit = sections?.firstOrNull { it.hits.isNotEmpty() }?.hits?.firstOrNull(),
+            pluginsPending = sections == null,
+            ai = aiTargets.firstOrNull(),
+        )
+
+    /**
+     * Enter / Go (hardware Enter and the keyboard's Go both land here). Computed from the CURRENT text with
+     * the same rule as the highlight, so it can only do what the panel shows for this query; plugin rows
+     * from an earlier query are never considered.
+     */
     private fun launchTop() {
         val q = query.text.toString()
         if (q.isBlank()) return
-        if (Features.calculator) Calc.eval(q)?.let { copyResult(it); return }
-        val top = AppsPlugin.search(q, 1).firstOrNull() ?: sections.firstOrNull()?.hits?.firstOrNull()
-        if (top != null) top.action(session) else aiTargets.firstOrNull()?.let { AskAi.ask(session, it, q) }
+        val apps = AppsPlugin.search(q, appLimit())
+        val calc = if (Features.calculator) Calc.eval(q) else null
+        when (val c = choose(q, apps, calc, sectionsFor(q))) {
+            is Primary.Calc -> copyResult(c.result)
+            is Primary.App -> c.hit.app?.let { launchAppFromIcon(it) } ?: c.hit.action(session)
+            is Primary.Optional -> c.hit.action(session)
+            is Primary.Ask -> AskAi.ask(session, c.target, q)
+            Primary.Pending -> pendingGo = q // fires from onPlugins if the text is still q
+            Primary.None -> {}
+        }
     }
+
+    private fun appLimit() = if (PluginRegistry.enabled.isEmpty()) 6 else 4
+
+    /** Main thread: this query's plugins answered. */
+    private fun onPlugins(q: String, token: Int, sections: List<Section>) {
+        if (token != showToken || q != query.text.toString()) return // stale: another query or another show
+        pluginResult = PluginResult(q, token, sections)
+        if (pendingGo == q) {
+            pendingGo = null
+            launchTop()
+        }
+    }
+
+    private fun launchAppFromIcon(app: AppEntry, anchorKey: String = app.key) {
+        session.launchApp(app, anchors.boundsInWindow(anchorKey))
+    }
+
+    /** A row built for [rowQuery] acts only if the field still says that (a tap can land a frame late). */
+    private fun current(rowQuery: String?) = rowQuery == null || rowQuery == query.text.toString()
 
     private fun copyResult(result: String) {
         AskAi.copy(context, result) // Android shows its own "Copied" confirmation
@@ -263,7 +347,10 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     @Composable
     private fun ShowEffect(focus: FocusRequester) {
         val token = showToken
+        val again = refocusToken
+        LaunchedEffect(again) { if (again > 0) focus.requestFocus() }
         LaunchedEffect(token) {
+            entranceJob = coroutineContext[Job]
             focus.requestFocus()
             if (enter.floatValue >= 1f) return@LaunchedEffect
             var start = -1L
@@ -287,7 +374,14 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     @Composable
     private fun QueryEffect() {
         LaunchedEffect(Unit) {
-            snapshotFlow { query.text.toString() }.collect { q -> PluginRunner.search(q) { sections = it } }
+            snapshotFlow { query.text.toString() }.collect { q ->
+                if (pendingGo != null && pendingGo != q) pendingGo = null // edited since Go: drop it
+                // No plugins on (the default): nothing to run and no state to write, so a keystroke stays one
+                // recomposition. Otherwise every delivery is tagged with its query and show.
+                if (PluginRegistry.enabled.isEmpty() || q.isBlank()) return@collect
+                val token = showToken
+                PluginRunner.search(q) { forQuery, sections -> onPlugins(forQuery, token, sections) }
+            }
         }
     }
 
@@ -312,12 +406,12 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         val windowPx = LocalWindowInfo.current.containerSize.height
         val topPx = WindowInsets.statusBars.getTop(density) + with(density) { 16.dp.roundToPx() }
         val restPx = maxOf(imeTargetPx, nav.getBottom(density))
-        val aiPx = if (aiTargets.isEmpty()) 0 else with(density) { (d.aiBarHeight + d.gap).roundToPx() }
+        val ai = showAi.value // recomposes this scope only when the card appears or disappears
+        val aiPx = if (ai) with(density) { (d.aiBarHeight + d.gap).roundToPx() } else 0
         val fieldPx = with(density) { (d.fieldHeight + d.gap).roundToPx() } + aiPx
         val maxCard = with(density) { (windowPx - restPx - marginPx - fieldPx - topPx).coerceAtLeast(0).toDp() }
         val focus = remember { FocusRequester() }
         val scope = rememberCoroutineScope()
-        var springBack: Job? = remember { null }
 
         ShowEffect(focus)
         QueryEffect()
@@ -379,9 +473,8 @@ internal class SearchPanel(private val context: Context, private val session: Fl
             ) {
                 ResultsCard(d, pal, maxCard)
                 Spacer(Modifier.height(d.gap))
-                val ai = aiTargets
-                if (ai.isNotEmpty()) {
-                    AskAiBar(ai, d, pal)
+                if (ai) {
+                    AskAiBar(aiTargets, d, pal)
                     Spacer(Modifier.height(d.gap))
                 }
                 SearchField(d, pal, focus)
@@ -425,13 +518,19 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         val list = suggestions
         val haptic = LocalHapticFeedback.current
         val label = remember(d, pal) { TextStyle(color = pal.text, fontSize = d.labelSize, textAlign = TextAlign.Center) }
+        if (list.isEmpty() && indexState != SearchIndex.State.READY) {
+            // Recoverable instead of an empty grid: the index retries by itself (and on the next show).
+            val msg = if (indexState == SearchIndex.State.FAILED) "Couldn't load your apps. Retrying…" else "Loading your apps…"
+            BasicText(msg, style = label.copy(color = pal.secondary), modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp))
+            return
+        }
         Column(Modifier.padding(horizontal = d.panelPadding / 2, vertical = d.panelPadding)) {
             for (row in 0 until 2) {
                 Row(Modifier.fillMaxWidth()) {
                     for (col in 0 until 4) {
                         val e = list.getOrNull(row * 4 + col)
                         val click = if (e != null) {
-                            Modifier.combinedClickable(onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); session.appInfo(e) }) { session.launchApp(e) }
+                            Modifier.combinedClickable(onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); session.appInfo(e) }) { launchAppFromIcon(e) }
                         } else {
                             Modifier
                         }
@@ -440,7 +539,7 @@ internal class SearchPanel(private val context: Context, private val session: Fl
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             if (e != null) {
-                                AppIcon(e, d.gridIcon, d, pal)
+                                AppIcon(e, d.gridIcon, d, pal, anchorKey = e.key)
                                 Spacer(Modifier.height(6.dp))
                                 BasicText(e.label, style = label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
                             } else {
@@ -457,10 +556,18 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     private fun Results(d: Design, pal: Palette) {
         val q = query.text.toString()
         val tick = indexTick
-        val appLimit = if (PluginRegistry.enabled.isEmpty()) 6 else 4
-        val apps = remember(q, tick) { AppsPlugin.search(q, appLimit) }
+        val apps = remember(q, tick) { AppsPlugin.search(q, appLimit()) }
         val calc = if (Features.calculator) remember(q) { Calc.eval(q) } else null
-        val others = sections
+        // Only sections delivered for THIS text (and this show) are drawn; an earlier query's rows vanish
+        // with the keystroke instead of staying tappable.
+        val sections = sectionsFor(q)
+        val others = sections.orEmpty()
+        val primary = choose(q, apps, calc, sections)
+        val highlighted: Hit? = when (primary) {
+            is Primary.App -> primary.hit
+            is Primary.Optional -> primary.hit
+            else -> null
+        }
         val styles = remember(d, pal) { RowStyles(d, pal) }
         // Scrolling is enabled only when the rows overflow. An enabled scroller reports "waiting for slop" to
         // every clickable inside it, and Compose then holds each row's press highlight for the 100 ms tap
@@ -472,35 +579,33 @@ internal class SearchPanel(private val context: Context, private val session: Fl
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             // Furthest from the thumb first: later plugin sections, then earlier ones, then Apps.
+            // The highlighted row is exactly what Go does (Primary.choose); every non-app row is bound to the
+            // query it was built for.
             for (section in others.asReversed()) {
                 key(section.pluginId) { Header(section.title, styles) }
-                for (hit in section.hits.asReversed()) key(hit.key) { ResultRow(hit, top = false, d, pal, styles) }
+                for (hit in section.hits.asReversed()) key(hit.key) { ResultRow(hit, top = hit === highlighted, d, pal, styles, rowQuery = q) }
             }
             if (apps.isNotEmpty()) {
                 if (others.isNotEmpty()) key("apps") { Header(AppsPlugin.title, styles) }
                 // key(): a row that survives a keystroke keeps its composition and is skipped.
-                // The highlighted row is what Enter does: the calculator result when there is one.
-                apps.asReversed().forEachIndexed { i, hit -> key(hit.key) { ResultRow(hit, top = calc == null && i == apps.lastIndex, d, pal, styles) } }
+                apps.asReversed().forEach { hit -> key(hit.key) { ResultRow(hit, top = hit === highlighted, d, pal, styles) } }
             }
-            if (calc != null) {
-                // Nearest the field. Tap or Enter copies the result.
-                key("calc") {
-                    ResultRow(Hit("calc", calc, subtitle = "Tap to copy", glyph = R.drawable.g_calc) { copyResult(calc) }, top = true, d, pal, styles, styles.answer)
+            when (primary) {
+                is Primary.Calc -> key("calc") {
+                    // Nearest the field. Tap or Enter copies the result.
+                    ResultRow(Hit("calc", primary.result, subtitle = "Tap to copy", glyph = R.drawable.g_calc) { copyResult(primary.result) }, top = true, d, pal, styles, styles.answer, rowQuery = q)
                 }
-            } else if (apps.isEmpty() && others.isEmpty()) {
-                val ai = aiTargets.firstOrNull()
-                if (ai != null) {
+                is Primary.Ask -> key("ask") {
                     // Nothing to launch: the highlighted row is what Go does, ask the first AI app.
-                    key("ask") {
-                        val hit = Hit(
-                            "ask", "Ask ${ai.provider.name}", subtitle = "“${q.trim()}”", app = ai.app,
-                            onLongPress = { s -> AskAi.copyAndOpen(s, ai, q) },
-                        ) { s -> AskAi.ask(s, ai, q) }
-                        ResultRow(hit, top = true, d, pal, styles)
-                    }
-                } else {
-                    BasicText("No apps match “$q”", style = styles.subtitle, modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp))
+                    val ai = primary.target
+                    val hit = Hit(
+                        "ask", "Ask ${ai.provider.name}", subtitle = "“${q.trim()}”", app = ai.app,
+                        onLongPress = { s -> AskAi.copyAndOpen(s, ai, q) },
+                    ) { s -> AskAi.ask(s, ai, q) }
+                    ResultRow(hit, top = true, d, pal, styles, rowQuery = q, anchorKey = "ask")
                 }
+                Primary.None -> BasicText("No apps match “$q”", style = styles.subtitle, modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp))
+                else -> {} // App/Optional rows above; Pending: this query's plugins are still answering
             }
         }
     }
@@ -520,9 +625,18 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     }
 
     @Composable
-    private fun ResultRow(hit: Hit, top: Boolean, d: Design, pal: Palette, s: RowStyles, titleStyle: TextStyle = s.title) {
+    private fun ResultRow(
+        hit: Hit, top: Boolean, d: Design, pal: Palette, s: RowStyles, titleStyle: TextStyle = s.title,
+        rowQuery: String? = null, anchorKey: String? = hit.app?.key,
+    ) {
         val app = hit.app
         val haptic = LocalHapticFeedback.current
+        // App rows launch from their icon; anything else runs its own action. Query-bound rows check first.
+        val tap = {
+            if (current(rowQuery)) {
+                if (app != null && rowQuery == null) launchAppFromIcon(app) else hit.action(session)
+            }
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -533,26 +647,29 @@ internal class SearchPanel(private val context: Context, private val session: Fl
                     if (app != null || hit.onLongPress != null) {
                         Modifier.combinedClickable(
                             onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                val long = hit.onLongPress
-                                if (long != null) long(session) else if (app != null) session.appInfo(app)
+                                if (current(rowQuery)) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    val long = hit.onLongPress
+                                    if (long != null) long(session) else if (app != null) session.appInfo(app)
+                                }
                             },
-                        ) { hit.action(session) }
+                            onClick = tap,
+                        )
                     } else {
-                        Modifier.clickable { hit.action(session) }
+                        Modifier.clickable(onClick = tap)
                     },
                 )
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (app != null) AppIcon(app, d.rowIcon, d, pal) else GlyphTile(hit.glyph, d.rowIcon, d, pal)
+            if (app != null) AppIcon(app, d.rowIcon, d, pal, anchorKey) else GlyphTile(hit.glyph, d.rowIcon, d, pal)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 BasicText(hit.title, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (hit.subtitle != null) BasicText(hit.subtitle, style = s.subtitleStart, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             for (a in hit.secondary) {
-                Box(Modifier.size(48.dp).clip(CircleShape).clickable { a.run(session) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(CircleShape).clickable { if (current(rowQuery)) a.run(session) }, contentAlignment = Alignment.Center) {
                     Glyph(a.glyph, 22.dp, pal.accent)
                 }
             }
@@ -560,15 +677,17 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     }
 
     @Composable
-    private fun AppIcon(e: AppEntry, size: Dp, d: Design, pal: Palette) {
+    private fun AppIcon(e: AppEntry, size: Dp, d: Design, pal: Palette, anchorKey: String? = null) {
         // Only a placeholder listens for icon arrivals; present icons never recompose for others' loads.
         val bmp = IconCache.get(e) ?: run { iconTick; IconCache.get(e) }
+        // Registers on attach only (no per-layout callback): the icon-origin launch reads it on tap.
+        val anchor = if (anchorKey != null) remember(anchorKey) { anchors.modifier(anchorKey) } else Modifier
         if (bmp == null) {
             SideEffect { IconCache.request(e) }
-            Box(Modifier.size(size).clip(RoundedCornerShape(size * d.iconRadiusFraction)).background(pal.field))
+            Box(Modifier.size(size).then(anchor).clip(RoundedCornerShape(size * d.iconRadiusFraction)).background(pal.field))
         } else {
             val image = remember(bmp) { bmp.asImageBitmap() }
-            Image(image, contentDescription = null, modifier = Modifier.size(size))
+            Image(image, contentDescription = null, modifier = Modifier.size(size).then(anchor))
         }
     }
 
@@ -616,13 +735,13 @@ internal class SearchPanel(private val context: Context, private val session: Fl
                             .combinedClickable(
                                 onLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    AskAi.copyAndOpen(session, t, query.text.toString())
+                                    AskAi.copyAndOpen(session, t, query.text.toString(), anchors.boundsInWindow("ai:${t.provider.pkg}"))
                                 },
-                            ) { AskAi.ask(session, t, query.text.toString()) }
+                            ) { AskAi.ask(session, t, query.text.toString(), anchors.boundsInWindow("ai:${t.provider.pkg}")) }
                             .semantics { contentDescription = "Ask ${t.provider.name}" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        AppIcon(t.app, d.aiIcon, d, pal)
+                        AppIcon(t.app, d.aiIcon, d, pal, anchorKey = "ai:${t.provider.pkg}")
                     }
                 }
             }

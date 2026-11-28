@@ -3,6 +3,7 @@ package dev.flick
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Trace
@@ -51,6 +52,8 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
             Perf.onIconsApplied()
         }
         IconCache.onLoaded = { panel?.onIconsLoaded() }
+        AskAi.onChanged = { panel?.onAiChanged() }
+        Diag.stage(Diag.currentInvocation(), "session_created")
         Log.i(Perf.TAG, "session created")
     }
 
@@ -120,26 +123,46 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
     internal fun close() {
         if (closing) return
         closing = true
-        hide()
+        try {
+            hide()
+        } catch (e: IllegalStateException) {
+            Log.w(Perf.TAG, "hide before create: $e") // only possible outside a real session (tests)
+        }
     }
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         Trace.beginSection("Flick.onShow")
         super.onShow(args, showFlags)
-        closing = false
+        val id = args?.getInt(FlickInteractionService.EXTRA_REQUEST, 0)?.takeIf { it > 0 } ?: Diag.currentInvocation()
         val sessionNew = shows++ == 0
         // Stays RESUMED while hidden: a hidden window doesn't draw, and resuming on show would cost time.
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
-        val p = panel!!
+        val p = panel
+        if (p == null) {
+            // No content view: nothing can draw. Make it visible in diagnostics rather than crash.
+            Diag.stage(id, "show_without_panel")
+            Trace.endSection()
+            return
+        }
+        if (visible) {
+            // A second show while visible (double gesture, tile while open): keep what's on screen and the
+            // query; just make sure the field has focus. Resetting here restarted the entrance mid-frame.
+            // The panel is meant to be up, so a close that never produced onHide mustn't block later dismissals.
+            closing = false
+            Diag.shown(id, "already_visible")
+            p.refocus()
+            Trace.endSection()
+            return
+        }
+        closing = false
         p.show()
         blurMaxPx = (p.currentDesign.blurDp.value * context.resources.displayMetrics.density).roundToInt()
         setBlurFraction(p.enterProgress)
-        // A show while already visible draws no new frame, so there is nothing to time.
-        if (!visible) {
-            Motion.onShow()
-            val a11y = context.getSystemService(AccessibilityManager::class.java).isEnabled
-            Perf.onShow(args, sessionT0Ns, sessionNew, viewNew = sessionNew, iconsReady = SearchIndex.suggestions.isNotEmpty(), a11y = a11y)
-        }
+        Motion.onShow()
+        val a11y = context.getSystemService(AccessibilityManager::class.java).isEnabled
+        Perf.onShow(args, sessionT0Ns, sessionNew, viewNew = sessionNew, iconsReady = SearchIndex.suggestions.isNotEmpty(), a11y = a11y)
+        Diag.shown(id, "new=$sessionNew index=${SearchIndex.state} apps=${SearchIndex.apps.size}")
+        SearchIndex.retryIfNeeded()
         visible = true
         Trace.endSection()
     }
@@ -147,12 +170,15 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
     override fun onHide() {
         super.onHide()
         visible = false
+        Perf.onHide() // a frame that never came for this show must not be credited to the next one
+        Diag.stage(Diag.currentInvocation(), "hidden")
         panel?.hide()
     }
 
     override fun onDestroy() {
         SearchIndex.setListener(null)
         IconCache.onLoaded = null
+        AskAi.onChanged = null
         blurListener?.let { context.getSystemService(WindowManager::class.java).removeCrossWindowBlurEnabledListener(it) }
         blurListener = null
         panel = null
@@ -172,11 +198,17 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
         window.window?.setBackgroundBlurRadius(px)
     }
 
-    internal fun launchApp(app: AppEntry) {
+    /**
+     * [iconInWindow] = the tapped icon as drawn (null: none on screen). The launch options are built
+     * before the hide, from the attached panel view, then the panel hides and the launch is handed off
+     * in the same call: Android animates the app out of the icon (ActivityOptions scale-up).
+     */
+    internal fun launchApp(app: AppEntry, iconInWindow: Rect? = null) {
         Trace.beginSection("Flick.launch")
+        val spec = panel?.let { LaunchAnim.build(it.view, iconInWindow) }
         close() // never visible on top of the launched app's start animation
         try {
-            context.getSystemService(LauncherApps::class.java).startMainActivity(app.component, app.user, null, null)
+            context.getSystemService(LauncherApps::class.java).startMainActivity(app.component, app.user, spec?.sourceBounds, spec?.options)
             SearchIndex.recordLaunch(app)
         } catch (e: RuntimeException) {
             Log.w(Perf.TAG, "launch failed: ${app.component}: $e")

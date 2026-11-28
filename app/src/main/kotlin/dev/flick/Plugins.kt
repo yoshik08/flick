@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.provider.ContactsContract
 import android.provider.MediaStore
 
@@ -18,7 +19,7 @@ internal class WebPlugin(private val app: Context, private val info: PluginInfo)
     override val title = info.title
     override val defaultEnabled = false
     override val requiredPermissions = info.permissions
-    override fun search(query: String, limit: Int): List<Hit> {
+    override fun search(query: String, limit: Int, cancel: CancellationSignal): List<Hit> {
         val q = query.trim()
         return listOf(Hit("web:$q", "Search the web for “$q”", glyph = R.drawable.g_web) { s ->
             val web = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, q)
@@ -32,7 +33,7 @@ internal class PlayStorePlugin(private val app: Context, private val info: Plugi
     override val title = info.title
     override val defaultEnabled = false
     override val requiredPermissions = info.permissions
-    override fun search(query: String, limit: Int): List<Hit> {
+    override fun search(query: String, limit: Int, cancel: CancellationSignal): List<Hit> {
         val q = query.trim()
         return listOf(Hit("play:$q", "Search Play Store for “$q”", glyph = R.drawable.g_store) { s ->
             s.startIntent(
@@ -119,7 +120,7 @@ internal class SettingsPlugin(private val app: Context, private val info: Plugin
         Entry("Settings", "android.settings.SETTINGS", "settings preferences"),
     )
 
-    override fun search(query: String, limit: Int): List<Hit> {
+    override fun search(query: String, limit: Int, cancel: CancellationSignal): List<Hit> {
         val q = Text.normalize(query).trim()
         if (q.isEmpty()) return emptyList()
         return entries.asSequence()
@@ -143,7 +144,7 @@ internal class ContactsPlugin(private val app: Context, private val info: Plugin
     override val defaultEnabled = false
     override val requiredPermissions = info.permissions
 
-    override fun search(query: String, limit: Int): List<Hit> {
+    override fun search(query: String, limit: Int, cancel: CancellationSignal): List<Hit> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
         val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_FILTER_URI, Uri.encode(q))
@@ -153,12 +154,13 @@ internal class ContactsPlugin(private val app: Context, private val info: Plugin
         )
         val args = Bundle().apply { putInt(ContentResolver.QUERY_ARG_LIMIT, limit) }
         val out = ArrayList<Hit>(limit)
-        app.contentResolver.query(uri, projection, args, null)?.use { c ->
+        app.contentResolver.query(uri, projection, args, cancel)?.use { c ->
             while (c.moveToNext() && out.size < limit) {
+                cancel.throwIfCanceled()
                 val id = c.getLong(0)
                 val lookup = c.getString(1)
                 val name = c.getString(2) ?: continue
-                val phone = if (c.getInt(3) > 0) firstPhone(id) else null
+                val phone = if (c.getInt(3) > 0) firstPhone(id, cancel) else null
                 val open = ContactsContract.Contacts.getLookupUri(id, lookup)
                 val actions = if (phone == null) emptyList() else listOf(
                     RowAction(R.drawable.g_call, "Call") { s -> s.startIntent(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone)))) },
@@ -172,11 +174,12 @@ internal class ContactsPlugin(private val app: Context, private val info: Plugin
         return out
     }
 
-    private fun firstPhone(contactId: Long): String? = app.contentResolver.query(
+    private fun firstPhone(contactId: Long, cancel: CancellationSignal): String? = app.contentResolver.query(
         ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
         arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
         "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?", arrayOf(contactId.toString()),
         "${ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY} DESC",
+        cancel,
     )?.use { if (it.moveToFirst()) it.getString(0) else null }
 }
 
@@ -187,7 +190,7 @@ internal class FilesPlugin(private val app: Context, private val info: PluginInf
     override val defaultEnabled = false
     override val requiredPermissions = info.permissions
 
-    override fun search(query: String, limit: Int): List<Hit> {
+    override fun search(query: String, limit: Int, cancel: CancellationSignal): List<Hit> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
         val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -199,7 +202,7 @@ internal class FilesPlugin(private val app: Context, private val info: PluginInf
             putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
         }
         val out = ArrayList<Hit>(limit)
-        app.contentResolver.query(files, projection, args, null)?.use { c ->
+        app.contentResolver.query(files, projection, args, cancel)?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
                 val name = c.getString(1) ?: continue

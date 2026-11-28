@@ -30,6 +30,7 @@ internal object IconCache {
     private val mem = LruCache<String, Bitmap>(MAX_ICONS)
     private lateinit var app: Context
     private lateinit var dir: File
+    @Volatile private var ready = false
     private var iconPx = 0
     private var dpi = 0
 
@@ -42,6 +43,7 @@ internal object IconCache {
         dir = File(context.cacheDir, "icons").apply { mkdirs() }
         iconPx = context.resources.getDimensionPixelSize(R.dimen.flick_icon)
         dpi = context.resources.displayMetrics.densityDpi
+        ready = true
     }
 
     /** Main thread. Null = not loaded yet; call [request]. */
@@ -79,11 +81,25 @@ internal object IconCache {
     }
 
     fun pruneDisk(live: List<AppEntry>) {
+        if (!ready) return
         val names = live.mapTo(HashSet()) { memKey(it) }
         dir.listFiles()?.forEach { if (it.name !in names) it.delete() }
     }
 
+    /** Never throws: an icon that can't be loaded is a placeholder, not a crash in the shared process. */
     private fun load(e: AppEntry): Bitmap? {
+        if (!ready) return null
+        return try {
+            loadOrThrow(e)
+        } catch (t: RuntimeException) {
+            android.util.Log.w(Perf.TAG, "icon ${e.component}: $t")
+            null
+        } catch (t: OutOfMemoryError) {
+            null
+        }
+    }
+
+    private fun loadOrThrow(e: AppEntry): Bitmap? {
         val f = File(dir, memKey(e))
         if (f.exists()) {
             BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE })?.let { return it }

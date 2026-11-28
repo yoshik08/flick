@@ -92,6 +92,15 @@ internal object Perf {
         pending = show
     }
 
+    /** Hidden before its first frame: drop the pending measurement (and an unfinished keystroke). */
+    fun onHide() {
+        pending = null
+        if (keyNs != 0L) {
+            keyNs = 0L
+            Trace.endAsyncSection("Flick.key", 0)
+        }
+    }
+
     /** The icons arrived after the panel was shown (cold start). Measure to the frame that has them. */
     fun onIconsApplied() {
         val p = pending ?: return
@@ -150,6 +159,7 @@ internal object Perf {
         val end = vsync + total
         val showUs = (end - p.t0Ns) / 1000
         Trace.setCounter("Flick.tShowUs", showUs)
+        Diag.stage(Diag.currentInvocation(), "first_frame", "show=${ms(end - p.t0Ns)}ms icons=${p.iconsReady}")
         Log.i(
             TAG,
             "open n=${p.n} t0=${p.t0Source} " +

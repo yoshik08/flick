@@ -45,6 +45,22 @@ It opens instantly, finds things, launches them, and disappears.
   preloaded before targets publish; tap = ACTION_SEND text, fallback/long-press = clipboard + open) and
   `Calc` (inline calculator, early-exit char scan per keystroke). `Features` holds the switches + AI order.
   `TextWarmup` pre-shapes all labels on Io (Minikin word cache) after each publish.
+- Reliability (vNext): `FlickInteractionService.instance` is only ever the live ready object (compare-and-clear
+  on shutdown/destroy); `open()` returns REQUESTED / NOT_READY / NOT_CONFIGURED and reports "not_displayed"
+  if no onShow follows in 1.5 s. `OpenFlickActivity` (translucent, touch-through) waits ≤ 2.5 s for a rebind.
+  `Diag` records per-invocation stages (prepare → session → show → first_frame → hidden) + process start/exit
+  history; dumped via the service's dump(). `SearchIndex` start is idempotent, retried with backoff, callback
+  registered once before the first query; `IndexFiles` parses record-by-record and writes via AtomicFile.
+- One action model (vNext): `Primary.choose` (calc > app > optional > AI; Pending while this query's plugins
+  run) drives both the highlighted row and Go. Plugin results are tagged with query + show token and drawn only
+  for the current text; non-app rows re-check their query on tap. PluginRunner: one search per plugin lane,
+  latest query queued, stale ones cancelled via CancellationSignal (Contacts/Files pass it to the resolver).
+- Ask AI card: one derived Boolean (`showAskAi`: non-blank text && targets) for both the reserved height and the
+  card. `AskAi.requestRefresh` runs after the core publish, skips while off, generation-guarded; order applied
+  on read (`AskAi.current()`).
+- Icon-origin launch: `IconAnchors` (Modifier.Node registered on attach; coordinates read only on tap) →
+  `LaunchAnim.build` (ActivityOptions scale-up or clip reveal, built before the hide) →
+  `LauncherApps.startMainActivity(…, sourceBounds, options)`. `Features.launchAnim` scale|clip|off.
 - `Plugin` is the only interface. `AppsPlugin` is sync on main; `PluginRegistry` instantiates optional
   plugins (`Plugins.kt`) only when on; `PluginRunner` runs them on threads, 150 ms deadline.
 - UI: Compose (`SearchPanel`), tokens in `Design.kt` (Frost). The ComposeView covers only the panel + the
@@ -70,9 +86,12 @@ It opens instantly, finds things, launches them, and disappears.
 - Light/dark screenshots of the 4 states: `scripts\design-shots.ps1` → `perf\phase3\`
 - adb-only switches: `adb shell am broadcast -n dev.flick/.DebugReceiver --ei pad 300 --es plugins 'settings,web'`
 - Let the phone cool between long benchmark runs (CPU hit ~90 °C after an hour and numbers doubled).
-- Screenshots WITHOUT the phone (Robolectric native graphics, real SearchPanel + SettingsActivity, fake
-  index via reflection): `.\gradlew.bat :app:testDebugUnitTest --tests dev.flick.PanelShotTest -Pflick.shots=1`
-  → `perf/shots/`. Skipped in normal test runs.
+- Panel behaviour + screenshots WITHOUT the phone (Robolectric native graphics + Compose UI test idling, real
+  SearchPanel + SettingsActivity, fake index via reflection): `.\gradlew.bat :app:testDebugUnitTest --tests dev.flick.PanelTest -Pflick.shots=1`
+  → `perf/shots/vnext-*`. Behaviour tests always run; PNGs only with the flag, and only after asserting content.
+- Corner-swipe failure evidence (READ-ONLY, verifies the device is the CPH2661 first): run
+  `scripts\capture-assistant-state.ps1 -Label before` BEFORE opening Flick/Settings or dev-install.ps1.
+  Flick's own state: `adb shell dumpsys activity service dev.flick/.FlickInteractionService` (Diag).
 - Macrobenchmark (trace-based T_show + slice breakdown in logcat tag FlickBench): `scripts\bench.ps1 [-Test coldOpen]`
 - Idle PSS + oom_adj after 60 s: `scripts\pss.ps1`
 - Open Flick: `adb shell input keyevent KEYCODE_ASSIST` (verified). Dismiss: `adb shell input tap 540 250`.

@@ -2,53 +2,56 @@
 
 Claude keeps this file current and ≤ 60 lines. Replace content; don't append a log.
 
-Phase: 5 of 5 done (2026-11-27). Since then, both WITHOUT the phone (user's call), released on GitHub
-(yoshik08/flick): v1.1.0 "snappy" and v1.2.0 "Ask AI" (2026-11-28). Nothing since v1.0 is device-verified.
+State 2026-11-28: branch `vnext-reliability` (from v1.2.0 af221eb), version 1.3.0, NOT released, NOT pushed.
+Built + tested locally WITHOUT the Nord (not connected). Every device-only item below is ⏳.
 
-## v1.2.0 (user request: Ask AI menu with ChatGPT, Claude, Gemini, Muse = com.facebook.aura; smoother)
-- Ask AI card between results and field (Extras, default ON per user). Research 2026-11: none of the 4 apps
-  documents a prefill deep link; tap = ACTION_SEND text/plain to the app's exported share activity
-  (resolved on Io at publish; `<queries><package>` x4), else clipboard + open. Long-press = clipboard + open.
-- No app matches → highlighted "Ask <first AI>" row; Go does the same. AI order in Settings (first = Go).
-- Calculator (Calc.kt, 5 tests): Enter/tap copies. Long-press app → App info (LauncherApps). Haptics on long-press.
-- Smoother: TextWarmup pre-shapes every label (Minikin word cache, paints mirror Compose 1.13 BasicText,
-  read from bytecode); results verticalScroll enabled only on overflow (kills Compose's 100 ms press delay,
-  `hasWaitingParent`); baselineProfiles/flick-code.txt wildcards all dev.flick code (379 → 846 rules pre-R8).
-- Rejected after research: system already schedules the assistant like top-app (BIND_SCHEDULE_LIKE_TOP_APP);
-  all Compose perf flags are already on in 1.13; animating card height per keystroke = relayout per frame.
-- Test-only dependency: Robolectric 4.18.1 + androidx.test:core (0 APK bytes) for PanelShotTest.
-  APK 1.99 MB (+~35 KB). Screenshots: perf/shots/ (stand-in icons).
+## vNext done (local evidence: 52 unit/Robolectric tests pass, 2 full reruns; release APK 2.0 MB)
+1. Ask AI hidden until typed: one derived Boolean (`showAskAi`) drives reserved height + card; blank, whitespace,
+   clear and reopen give back the row + spacer (PanelTest asserts grid position unchanged). AI resolution moved
+   out of publish (core first), skipped while off, generation-guarded; reorder applied on read.
+2. Idle-swipe: root cause UNKNOWN (no device). Shipped: Diag (dumpsys hook, per-invocation stages, process
+   start reason incl. wasForceStopped + exit history), service instance compare-and-clear, open() distinguishes
+   not-configured / not-ready / requested / not_displayed, trampoline waits ≤ 2.5 s for a rebind, tile stays
+   clickable while configured, index start idempotent + retried + callback registered before first query,
+   record-by-record parsing (IndexFilesTest), AtomicFile writes, icon loads never throw, second show while
+   visible no longer resets the panel, hide cancels entrance/spring/pending Go, Perf drops unfinished frames.
+3. Row/highlight/Go: `Primary.choose` for both; plugin results query+show tagged; Pending until this query's
+   plugins answer (no AI flash); stale rows re-check query on tap; per-plugin lane, latest query only,
+   CancellationSignal to Contacts/MediaStore. zzqx regression test FAILS when the query check is removed (verified).
+4. Icon-origin launch: IconAnchors (no per-key work) → ActivityOptions scale-up (clip via adb) → startMainActivity
+   with screen bounds. Off when animations are off, setting off, or bounds missing/offscreen (LaunchAnimTest).
+5. Screenshot harness fixed: the committed v1.2 typing/calculator/empty PNGs were stale (grid + text over hint);
+   deleted. PanelTest asserts content before saving perf/shots/vnext-* (blank, typing-ai, no-match, ai-off,
+   calculator, settings; light+dark).
 
-## v1.1.0 (snappy)
-- Entrance spring 0.24 s / 16 dp / 0.97 / alpha 0.6; one back closes (imeUp guard); outside touch closes on
-  DOWN; swipe dismiss 72 dp / 800 dp/s; PressIndication; peak display mode; icon cache 100/96.
+## Hypothesis to test first (not a diagnosis)
+"Swipe dead until launcher open" matches a package left in the STOPPED state (force-stop by OxygenOS or
+swipe-away): launching any Flick activity unstops it and the role binding comes back. Check `stopped=true`
+and exit reason `user_requested`/`user_stopped` in the capture before changing anything.
 
-## To verify on the phone (first thing next session)
-1. `scripts\dev-install.ps1`, then `.\gradlew.bat :app:generateBaselineProfile` and reinstall.
-2. Ask AI with each installed app: does the shared text land in the composer? If one app mishandles
-   ACTION_SEND, give that provider copy+open (AiTarget.share = null) instead.
-3. Back once closes; predictive back (may close at gesture start, accepted); "display mode N @ 120.0 Hz".
-4. Re-run measure-opens / measure-keys (TextWarmup should lower T_key p95); idle PSS + DMA-BUF.
+## On the Nord, in order (nothing done there yet; no phone settings changed)
+1. On a failure: `scripts\capture-assistant-state.ps1 -Label before` (read-only) BEFORE opening Flick; then
+   `-Label after-manual-launch`, `-Label after-swipe`. Classify with the prompt's table.
+2. Install 1.3.0 (`dev-install.ps1` reassigns the role — after the capture), regenerate the baseline profile.
+3. Acceptance: both corners after normal use / screen-off idle / swipe-away from Recents / update / first unlock
+   after reboot; separate explicit force-stop case. Record attempts, visible successes, failures by Diag stage.
+4. Ask AI with real apps (share target lands in composer?); Back once / cancelled predictive Back / Gboard
+   already up / keyboard height change; outside tap.
+5. Launch animation cold+hot (`adb shell am broadcast -n dev.flick/.DebugReceiver --es launchAnim clip|scale|off`);
+   keep scale-up only if it looks right on OxygenOS 16.
+6. Perf, same settings/thermals/IME/120 Hz, v1.2 vs 1.3: handoff→first panel, populated, usable input, key→results,
+   tap→destination; warm / first after rebind / first after real idle (the old -Cold cohort sleeps 2.5 s);
+   real app count + 300 pad; frame misses vs 8.33 ms. Warm populated p95 must stay ≤ 50 ms.
+7. Don't claim faster typing from TextWarmup/profile rules until measured; if frames still miss, A/B blur radius
+   vs scrim before a pooled row renderer; review the 56 dp icon cache (40 dp rows) separately from PSS.
 
-## Decisions (unchanged from v1.0)
-- Same process, reused view tree, recognitionService="" (Phase 1 numbers in git history / CLAUDE.md).
-- Panel rests above the keyboard from frame 1; system keyboard animation (driving it ourselves raced).
-- ComposeView covers only the panel + keyboard gap; dim is a View bg: typing doesn't redraw full screen.
-- Plugin results delivered once per query (all done or 150 ms deadline): one recomposition, not N.
+## Last measured perf (v1.0, Nord 4, 2026-11-27) — v1.1/v1.2/1.3 unmeasured
+T_show warm swipe p50/p95 19.5–23.7 / 26.9 ms · cold 75 / 89 ms · T_key p95 13.5–14.9 ms (budget 8.33)
+· idle PSS 31.5 MB (+~5.4 MB icon DMA-BUF; v1.1+ caches up to 96 icons: re-measure).
 
-## Perf numbers (v1.0 release + baseline profile, Nord 4, 2026-11-27; v1.1/v1.2 not yet measured)
-| Metric | Value | Notes |
-|---|---|---|
-| T_show warm, corner swipe, p50/p95 | 19.5–23.7 / 26.9 ms | plugins on: 24.5 / 27.4 |
-| T_show warm, KEYCODE_ASSIST p50/p95 | 48–52 / 59–62 ms | no touch boost |
-| T_show cold process, swipe p50/p95 | 75 / 89 ms | force-stop before each of 8 opens |
-| T_key frame (300 entries) p50/p95 | 7.1–9.3 / 13.5–14.9 ms | 12–28% frames > 8.3 ms |
-| Janky panel frames during entrance | 2–5 / ~1420 | keyboard driver: 0 dropped frames |
-| Idle PSS after 60 s | 31.5 MB (+~5.4 MB icon DMA-BUF) | budget 40 MB; v1.1+ DMA-BUF ~+4 MB |
+## Decisions kept
+Same process + reused window; system keyboard animation; ComposeView covers panel + keyboard gap only;
+plugin delivery once per query (150 ms deadline: a slower provider's row never shows, Go then does what IS shown).
 
-## Acceptance (SPEC): 1–7 ✅ in v1.0 (evidence in git bf8b2e7). v1.1: back needs 1 press.
-8. ⏳ Light + dark screenshots: now perf/shots/v1.2-*.png (JVM-rendered) — need the user's approval.
-
-## Open problems
-- T_key p95 ~14 ms (> 8.3) in v1.0; v1.2 TextWarmup targets it, unmeasured.
-- System-side open cost varies (relayoutWindow); a smaller (non-full-screen) window is the next lever.
+## Deferred feature ideas (after the reliability release)
+Personal aliases/pins, published app shortcuts, command prefixes, optional keyboard-free quick-launch grid.

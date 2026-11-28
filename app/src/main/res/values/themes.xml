@@ -15,6 +15,14 @@
         <item name="android:windowSoftInputMode">stateAlwaysVisible|adjustResize</item>
     </style>
 
+    <!-- Explicit-open trampoline: invisible, no animation, can live up to 2.5 s while the assistant
+         service rebinds (Theme.NoDisplay must finish inside onCreate). -->
+    <style name="Flick.Trampoline" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowNoDisplay">false</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
     <style name="Flick.Settings" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

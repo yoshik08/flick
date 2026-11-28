@@ -11,6 +11,7 @@ param(
     [switch]$SkipBuild
 )
 . "$PSScriptRoot\env.ps1"
+Write-Warning "dev-install re-assigns the assistant role and restarts Flick. If you're chasing a corner-swipe failure, run scripts\capture-assistant-state.ps1 -Label before FIRST."
 
 $bt = (Get-Culture).TextInfo.ToTitleCase($BuildType)
 if (-not $SkipBuild) {

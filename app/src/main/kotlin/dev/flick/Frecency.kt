@@ -34,23 +34,21 @@ internal object Frecency {
 
     @Volatile private var saveFile: File? = null
 
-    /** Io thread, at service start. */
+    /**
+     * Io thread, at service start. Unreadable rows are skipped (vNext: one bad number used to throw and
+     * abort index start); an unreadable file keeps the in-memory history instead of wiping it.
+     */
     fun load(context: Context) {
         val f = file(context)
         saveFile = f
-        if (!f.exists()) return
+        val lines = IndexFiles.readLines(f) ?: return
         val map = HashMap<String, Rec>()
-        f.forEachLine { line ->
-            val p = line.split('\t')
-            if (p.size == 3) map[p[0]] = Rec(p[1].toDouble(), p[2].toLong())
-        }
-        recs = map
+        for (line in lines) IndexFiles.parseFrecencyLine(line)?.let { map[it.key] = Rec(it.score, it.atMs) }
+        if (map.isNotEmpty() || recs.isEmpty()) recs = map
     }
 
     private fun save(f: File, map: Map<String, Rec>) {
-        val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.bufferedWriter().use { w -> for ((k, r) in map) w.append(k).append('\t').append(r.score.toString()).append('\t').append(r.atMs.toString()).append('\n') }
-        tmp.renameTo(f)
+        IndexFiles.writeLines(f, map.asSequence().map { (k, r) -> "$k\t${r.score}\t${r.atMs}" })
     }
 
     private fun file(context: Context) = File(context.filesDir, "frecency.tsv")

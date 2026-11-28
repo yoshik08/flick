@@ -8,16 +8,35 @@ Flick is tuned for one phone, the **OnePlus Nord 4 (Android 16, OxygenOS 16, 120
 Android 16 (API 36) and an arm64 device.
 
 <p>
-  <img src="perf/shots/v1.2-dark-suggestions.png" width="240" alt="Flick in dark mode: suggested apps, the Ask AI card and the search field">
-  <img src="perf/shots/v1.2-light-typing.png" width="240" alt="Flick in light mode while typing: matching apps above the Ask AI card">
-  <img src="perf/shots/v1.2-dark-empty.png" width="240" alt="No apps match, so the top row offers to ask ChatGPT">
+  <img src="perf/shots/vnext-light-blank.png" width="240" alt="Flick when it opens: suggested apps and the search field, no Ask AI card">
+  <img src="perf/shots/vnext-dark-typing-ai.png" width="240" alt="Flick in dark mode while typing: matching apps, then the Ask AI card above the field">
+  <img src="perf/shots/vnext-dark-no-match.png" width="240" alt="No apps match, so the top row offers to ask ChatGPT">
 </p>
 
 <sub>Rendered from the real panel code, with placeholder icons. On the phone you see your actual app icons.</sub>
 
-## What's new in 1.2.0: Ask AI
+## Coming in 1.3.0: reliability (built, not yet released or tested on the phone)
 
-- **Ask AI menu.** A separate card above the search field holds **ChatGPT, Claude, Gemini and Muse**.
+- **A clean panel on every swipe.** The Ask AI card stays hidden until you type something, then appears
+  above the search field. Clearing the field, or reopening Flick, hides it again and gives the space back.
+- **What you see is what Go does.** The highlighted row is always the action Go takes, for the text
+  currently in the field. A slow search source can no longer make Go open a search for what you typed
+  a moment ago. If you press Go while a source is still answering (at most 0.15 s), Flick waits for it.
+- **Apps open from their icon.** Tapping an app (or pressing Go on one) uses Android's own launch
+  animation, growing the app out of the icon you touched. Switch it off in Settings under Extras.
+- **Sturdier after idle.**
+  - A damaged cache file or a temporary Android error no longer stops Flick from loading your apps.
+    Flick keeps what it already has and retries.
+  - The Quick Settings tile and launcher shortcut now wait a moment while Android restarts Flick's
+    service, instead of sending you to Settings.
+- **Diagnostics for the "swipe does nothing" problem.**
+  - `adb shell dumpsys activity service dev.flick/.FlickInteractionService` shows each step of the
+    last few opens and how Flick's process last started and ended. It never includes what you typed.
+  - `scripts\capture-assistant-state.ps1` saves a read-only snapshot of the phone's assistant state.
+
+## 1.2.0: Ask AI
+
+- **Ask AI menu.** A separate card above the search field (shown once you type) holds **ChatGPT, Claude, Gemini and Muse**.
   Tap one and Flick hands it what you typed, or just opens the app if the field is empty. Long-press
   copies your text and opens the app, so you can paste it. Only apps you have installed appear.
 - **Go asks AI when nothing matches.** If no app matches, the top row turns into "Ask ChatGPT" with
@@ -66,6 +85,7 @@ icon → Search**. Both open the same panel.
 | Tap an AI app in the Ask AI card | Send it what you typed (or open it) |
 | Long-press an AI app | Copy what you typed and open the app |
 | Long-press an app | Open its App info |
+| Tap an app | Open it, animating out of its icon |
 | Back, touch outside, or swipe the panel down | Close |
 
 ### How Ask AI hands over your text
@@ -104,7 +124,7 @@ nothing.
 | Idle memory (PSS) | 31.5 MB |
 | APK | 1.9 MB |
 
-v1.1 and v1.2 haven't been re-measured on the phone yet.
+v1.1, v1.2 and 1.3 haven't been re-measured on the phone yet.
 
 ## Build from source
 
@@ -115,8 +135,12 @@ You need JDK 21 and the Android SDK (compileSdk 37). On Windows:
 .\gradlew.bat :app:assembleRelease     # app\build\outputs\apk\release\app-release.apk
 ```
 
-Screenshots without a phone: `.\gradlew.bat :app:testDebugUnitTest --tests dev.flick.PanelShotTest -Pflick.shots=1`
-renders the real panel and Settings screen (Robolectric) into `perf/shots/`.
+Screenshots without a phone: `.\gradlew.bat :app:testDebugUnitTest --tests dev.flick.PanelTest -Pflick.shots=1`
+renders the real panel and Settings screen (Robolectric) into `perf/shots/`. Each screenshot is saved only
+after the test checks what's on screen. The same test class runs the panel behaviour checks on every test run.
+
+If the corner swipe ever does nothing, run `scripts\capture-assistant-state.ps1 -Label before` before
+opening Flick or reinstalling. Reinstalling reassigns the assistant role and erases the evidence.
 
 The release build is signed with the debug key so that `adb install` works for sideloading. With the
 phone connected, `scripts\dev-install.ps1` builds, installs, makes Flick the assistant again and

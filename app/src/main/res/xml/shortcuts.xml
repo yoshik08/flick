@@ -8,6 +8,8 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetClass="dev.flick.OpenFlickActivity"
-            android:targetPackage="dev.flick" />
+            android:targetPackage="dev.flick">
+            <extra android:name="dev.flick.from" android:value="shortcut" />
+        </intent>
     </shortcut>
 </shortcuts>
