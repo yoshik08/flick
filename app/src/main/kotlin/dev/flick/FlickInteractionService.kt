@@ -32,7 +32,9 @@ class FlickInteractionService : VoiceInteractionService() {
         instance = this
         Diag.serviceReady()
         SearchIndex.start(this)
-        Io.handler.post { Diag.captureProcessHistory(applicationContext) }
+        // Its own short-lived thread: a slow system call here must never delay or block the index on Io.
+        val app = applicationContext
+        Thread({ Diag.captureProcessHistory(app) }, "flick-diag").start()
         Log.i(Perf.TAG, "service ready")
         // Explicit entry points that arrived during a rebind are waiting for exactly this.
         val waiting = synchronized(readyWaiters) { readyWaiters.toList().also { readyWaiters.clear() } }

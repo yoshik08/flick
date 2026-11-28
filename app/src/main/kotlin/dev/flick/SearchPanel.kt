@@ -604,7 +604,12 @@ internal class SearchPanel(private val context: Context, private val session: Fl
                     ) { s -> AskAi.ask(s, ai, q) }
                     ResultRow(hit, top = true, d, pal, styles, rowQuery = q, anchorKey = "ask")
                 }
-                Primary.None -> BasicText("No apps match “$q”", style = styles.subtitle, modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp))
+                Primary.None -> BasicText(
+                    // An index that isn't loaded yet is not "no match".
+                    if (SearchIndex.apps.isEmpty() && indexState != SearchIndex.State.READY) "Still loading your apps…" else "No apps match “$q”",
+                    style = styles.subtitle,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                )
                 else -> {} // App/Optional rows above; Pending: this query's plugins are still answering
             }
         }

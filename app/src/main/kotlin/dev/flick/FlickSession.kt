@@ -53,6 +53,7 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
         }
         IconCache.onLoaded = { panel?.onIconsLoaded() }
         AskAi.onChanged = { panel?.onAiChanged() }
+        SearchIndex.start(context) // idempotent; never rely on the assistant service having started it
         Diag.stage(Diag.currentInvocation(), "session_created")
         Log.i(Perf.TAG, "session created")
     }

@@ -15,6 +15,14 @@ Android 16 (API 36) and an arm64 device.
 
 <sub>Rendered from the real panel code, with placeholder icons. On the phone you see your actual app icons.</sub>
 
+## 1.3.1: fix for "Loading your apps…"
+
+1.3.0 could open with an empty panel that said "Loading your apps…" and found nothing when you typed.
+Flick only loaded your apps when Android started its assistant service, but Android can show the panel
+without starting that service (for example right after an update). Now the panel loads your apps itself.
+Settings has a new **Status** card showing whether the service is running, how many apps are loaded, and
+the last error.
+
 ## What's new in 1.3.0: reliability (not yet tested on the phone)
 
 - **A clean panel on every swipe.** The Ask AI card stays hidden until you type something, then appears

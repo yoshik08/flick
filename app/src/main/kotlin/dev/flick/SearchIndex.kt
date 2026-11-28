@@ -3,6 +3,7 @@ package dev.flick
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.LauncherApps
+import android.os.SystemClock
 import android.os.Trace
 import android.os.UserHandle
 import android.os.UserManager
@@ -63,27 +64,41 @@ internal object SearchIndex {
         listener = l
     }
 
-    /** Service onReady (and retries). Safe to call any number of times from any thread. */
+    /**
+     * Safe to call any number of times from any thread. Called from EVERY way Flick's process can be
+     * entered (assistant service onReady, session service, session, Settings): v1.3.0 only started it from
+     * the service's onReady, but Android can create and show the session without that service being ready
+     * (e.g. right after an update, before it rebinds), which left the index empty: "Loading your apps…".
+     */
     fun start(context: Context) {
-        appContext = context.applicationContext
+        if (appContext == null) appContext = context.applicationContext
         ensureLoaded()
     }
 
-    /** Main thread, on show: a failed or degraded index retries now (off the hot path, on Io). */
+    /** Main thread, on every show: start/retry anything that isn't loaded (off the hot path, on Io). */
     fun retryIfNeeded() {
-        if (state == State.FAILED || state == State.DEGRADED) ensureLoaded()
+        when {
+            state == State.IDLE || state == State.FAILED || state == State.DEGRADED -> ensureLoaded()
+            loading.get() && SystemClock.elapsedRealtime() - loadStartedAt > 15_000 ->
+                Diag.note("index load still running after ${(SystemClock.elapsedRealtime() - loadStartedAt) / 1000}s")
+        }
     }
+
+    @Volatile private var loadStartedAt = 0L
 
     private fun ensureLoaded() {
         val app = appContext ?: return
         if (state == State.READY) return
         if (!loading.compareAndSet(false, true)) return // one worker in flight
+        loadStartedAt = SystemClock.elapsedRealtime()
         state = if (apps.isEmpty()) State.LOADING else state
         Io.handler.post {
             Trace.beginSection("Flick.indexStart")
             try {
                 load(app)
-            } catch (t: RuntimeException) {
+            } catch (t: Throwable) {
+                // Anything at all: record it (dumpsys + Settings → Status) and retry, never leave "loading".
+                Log.e(Perf.TAG, "index load failed", t)
                 fail("index load: $t")
             } finally {
                 loading.set(false)
@@ -159,6 +174,7 @@ internal object SearchIndex {
         state = State.READY
         lastError = null
         attempts = 0
+        Io.main.post { listener?.invoke() } // the panel drops any "loading" text even when nothing changed
         Log.i(Perf.TAG, "index apps=${apps.size} snapshot=${snap.size} ms=${(System.nanoTime() - t) / 1_000_000}")
     }
 

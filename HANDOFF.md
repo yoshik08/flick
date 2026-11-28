@@ -2,10 +2,8 @@
 
 Claude keeps this file current and ≤ 60 lines. Replace content; don't append a log.
 
-State 2026-11-28: 1.3.0 released on GitHub (v1.3.0) at the user's request, merged to master.
-Built + tested locally WITHOUT the Nord (not connected). Every device-only item below is ⏳.
-
-## vNext done (local evidence: 52 unit/Robolectric tests pass, 2 full reruns; release APK 2.0 MB)
+State 2026-11-28: v1.3.0 + v1.3.1 (index fix) released from master, built WITHOUT the Nord; device items ⏳.
+## vNext done (local evidence: 54 unit/Robolectric tests pass; release APK 2.0 MB)
 1. Ask AI hidden until typed: one derived Boolean (`showAskAi`) drives reserved height + card; blank, whitespace,
    clear and reopen give back the row + spacer (PanelTest asserts grid position unchanged). AI resolution moved
    out of publish (core first), skipped while off, generation-guarded; reorder applied on read.
@@ -23,6 +21,14 @@ Built + tested locally WITHOUT the Nord (not connected). Every device-only item 
 5. Screenshot harness fixed: the committed v1.2 typing/calculator/empty PNGs were stale (grid + text over hint);
    deleted. PanelTest asserts content before saving perf/shots/vnext-* (blank, typing-ai, no-match, ai-off,
    calculator, settings; light+dark).
+
+## 1.3.1 (user screenshots after installing 1.3.0: "Loading your apps…", "brave" → no match)
+Index state stayed IDLE/LOADING with 0 apps. The session can be created and shown WITHOUT the assistant
+service's onReady (only caller of SearchIndex.start), e.g. after an update before a rebind. Fix: start() is
+also called from FlickSessionService.onCreate, FlickSession.onCreate, each show (retryIfNeeded handles IDLE),
+and Settings; the loader catches Throwable; process history moved off Io; Settings → Status card. Not
+confirmed on device: if Status shows "Assistant service: not running" while the panel works, that is the
+idle-swipe bug's likely layer (service unbound, session still bindable).
 
 ## Hypothesis to test first (not a diagnosis)
 "Swipe dead until launcher open" matches a package left in the STOPPED state (force-stop by OxygenOS or
@@ -45,13 +51,10 @@ and exit reason `user_requested`/`user_stopped` in the capture before changing a
 7. Don't claim faster typing from TextWarmup/profile rules until measured; if frames still miss, A/B blur radius
    vs scrim before a pooled row renderer; review the 56 dp icon cache (40 dp rows) separately from PSS.
 
-## Last measured perf (v1.0, Nord 4, 2026-11-27) — v1.1/v1.2/1.3 unmeasured
+## Last measured perf (v1.0, Nord 4, 2026-11-27) — v1.1+ unmeasured
 T_show warm swipe p50/p95 19.5–23.7 / 26.9 ms · cold 75 / 89 ms · T_key p95 13.5–14.9 ms (budget 8.33)
 · idle PSS 31.5 MB (+~5.4 MB icon DMA-BUF; v1.1+ caches up to 96 icons: re-measure).
 
-## Decisions kept
-Same process + reused window; system keyboard animation; ComposeView covers panel + keyboard gap only;
-plugin delivery once per query (150 ms deadline: a slower provider's row never shows, Go then does what IS shown).
-
-## Deferred feature ideas (after the reliability release)
-Personal aliases/pins, published app shortcuts, command prefixes, optional keyboard-free quick-launch grid.
+Decisions kept: same process + reused window; system keyboard animation; plugin delivery once per query
+(150 ms deadline; a slower provider's row never shows, Go does what IS shown).
+Deferred ideas: personal aliases/pins, app shortcuts, command prefixes, keyboard-free quick-launch grid.

@@ -76,6 +76,7 @@ class SettingsActivity : Activity(), LifecycleOwner, SavedStateRegistryOwner {
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         PluginRegistry.ensureLoaded(this) // the service may never have run yet (fresh install)
         Features.ensureLoaded(this)
+        SearchIndex.start(this) // opening Settings also (re)loads the index if nothing else has
         window.setDecorFitsSystemWindows(false)
         window.decorView.setViewTreeLifecycleOwner(this)
         window.decorView.setViewTreeSavedStateRegistryOwner(this)
@@ -87,6 +88,7 @@ class SettingsActivity : Activity(), LifecycleOwner, SavedStateRegistryOwner {
         super.onResume()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         roleHeld = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT)
+        tick++ // refresh the Status card
     }
     override fun onPause() { lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE); super.onPause() }
     override fun onStop() { lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP); super.onStop() }
@@ -224,12 +226,35 @@ class SettingsActivity : Activity(), LifecycleOwner, SavedStateRegistryOwner {
                 )
             }
             BasicText("Long-press any app in Flick to open its App info.", style = small, modifier = Modifier.padding(start = 4.dp))
+            BasicText("STATUS", style = header, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+            Card(c) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (line in statusLines()) BasicText(line, style = small)
+                }
+            }
             BasicText("Flick $version", style = small, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
         }
     }
 
     private val version by lazy {
         try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: PackageManager.NameNotFoundException) { "" }
+    }
+
+    /** What a screenshot of Settings should tell us when something's wrong (same facts as `dumpsys`). */
+    private fun statusLines(): List<String> {
+        val svc = if (FlickInteractionService.instance != null) "running" else "not running (Android hasn't started it yet)"
+        val index = when (SearchIndex.state) {
+            SearchIndex.State.READY -> "${SearchIndex.apps.size} apps ready"
+            SearchIndex.State.LOADING, SearchIndex.State.IDLE -> "loading…"
+            SearchIndex.State.DEGRADED -> "${SearchIndex.apps.size} apps (from cache; refresh failed, retrying)"
+            SearchIndex.State.FAILED -> "failed, retrying"
+        }
+        return listOfNotNull(
+            "Assistant service: $svc",
+            "Apps: $index",
+            SearchIndex.lastError?.let { "Last error: $it" },
+            "Last open: ${Diag.lastStage}",
+        )
     }
 
     /** Settings only (the panel uses the index): is this Ask AI app installed? */
