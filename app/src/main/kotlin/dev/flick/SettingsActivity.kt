@@ -217,9 +217,9 @@ class SettingsActivity : Activity(), LifecycleOwner, SavedStateRegistryOwner {
                     }
                 }
                 PluginRow(
-                    "Open apps from their icon", "Apps grow out of the icon you tapped, using Android's own launch animation.",
-                    Features.launchAnim != "off", enabled = true, c = c,
-                    onToggle = { Features.setLaunchAnim(this@SettingsActivity, if (it) "scale" else "off"); tick++ },
+                    "Open apps from their icon", "Apps grow out of the icon you tapped, using Android's own launch animation. Looks nicer, opens slower.",
+                    Features.launchAnim == "scale", enabled = true, c = c,
+                    onToggle = { Features.setLaunchAnim(this@SettingsActivity, if (it) "scale" else "quick"); tick++ },
                 )
                 PluginRow(
                     "Calculator", "Type 12*7 or 15% * 80 and the answer shows up. Tap it, or press Go, to copy it.",

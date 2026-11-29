@@ -94,6 +94,7 @@ internal object SearchIndex {
         state = if (apps.isEmpty()) State.LOADING else state
         Io.handler.post {
             Trace.beginSection("Flick.indexStart")
+            Io.urgent(true) // a swipe may be waiting for this (cold start); lowered once the panel can be drawn
             try {
                 load(app)
             } catch (t: Throwable) {
@@ -101,6 +102,7 @@ internal object SearchIndex {
                 Log.e(Perf.TAG, "index load failed", t)
                 fail("index load: $t")
             } finally {
+                Io.urgent(false)
                 loading.set(false)
                 Trace.endSection()
             }
@@ -155,8 +157,13 @@ internal object SearchIndex {
         registerCallbackOnce(app)
         val snap = if (apps.isEmpty()) readSnapshot(app) else apps // a retry keeps what's already live
         if (snap.isNotEmpty() && snap !== apps) publish(app, snap)
+        if (snap.isNotEmpty()) Io.urgent(false) // apps + suggestion icons are live: the rest is housekeeping
+        // OxygenOS's memory guard (Athena) kills this process every few minutes on the Nord 4 and the system
+        // restarts it. Loading 93 labels meant creating 93 AssetManagers (~1 s of Io, every restart); an app
+        // whose install dir is unchanged keeps its snapshot label, unless the system locale changed.
+        val reuse = reusableLabels(app, snap)
         val fresh = try {
-            queryLauncher(app)
+            queryLauncher(app, reuse)
         } catch (e: RuntimeException) {
             // Keep the snapshot (if any) usable and retry later.
             if (snap.isNotEmpty()) degrade("launcher query: $e") else fail("launcher query: $e")
@@ -170,6 +177,7 @@ internal object SearchIndex {
             publish(app, fresh)
             writeSnapshot(app, fresh)
         }
+        if (reuse.isEmpty()) labelsLoaded(app)
         state = State.READY
         lastError = null
         attempts = 0
@@ -239,19 +247,34 @@ internal object SearchIndex {
         if (notify) Io.main.post { listener?.invoke() }
     }
 
-    /** Throws if LauncherApps itself fails; a single unavailable profile (quiet/locked) is skipped. */
-    private fun queryLauncher(app: Context): List<AppEntry> {
+    /** Labels are localized: reuse [candidates] only if every label was loaded under the current locale. */
+    private fun reusableLabels(app: Context, candidates: List<AppEntry>): List<AppEntry> =
+        if (prefs(app).getString(KEY_LABEL_LOCALE, null) == localeTag(app)) candidates else emptyList()
+
+    private fun labelsLoaded(app: Context) = prefs(app).edit().putString(KEY_LABEL_LOCALE, localeTag(app)).apply()
+    private fun localeTag(app: Context) = app.resources.configuration.locales.toLanguageTags()
+
+    /**
+     * Throws if LauncherApps itself fails; a single unavailable profile (quiet/locked) is skipped.
+     * [reuse]: entries whose label is still valid when key and install dir match (no resource load for them).
+     */
+    private fun queryLauncher(app: Context, reuse: List<AppEntry> = emptyList()): List<AppEntry> {
         val launcher = app.getSystemService(LauncherApps::class.java)
         val users = app.getSystemService(UserManager::class.java)
+        val known = if (reuse.isEmpty()) emptyMap() else reuse.associateBy { it.key }
         return launcher.profiles.flatMap { user ->
             try {
                 val serial = users.getSerialNumberForUser(user)
                 launcher.getActivityList(null, user)
                     .filter { it.componentName.packageName != app.packageName }
                     .map { info ->
-                        val label = info.label.toString()
                         val c = info.componentName
-                        AppEntry(key(c, serial), label, c, user, info.applicationInfo.sourceDir.hashCode(), MatchKey.of(label))
+                        val k = key(c, serial)
+                        val version = info.applicationInfo.sourceDir.hashCode()
+                        known[k]?.takeIf { it.version == version && it.user == user } ?: run {
+                            val label = info.label.toString() // loads that app's resources
+                            AppEntry(k, label, c, user, version, MatchKey.of(label))
+                        }
                     }
             } catch (e: RuntimeException) {
                 Log.w(Perf.TAG, "profile $user unavailable: $e")
@@ -298,15 +321,18 @@ internal object SearchIndex {
     }
 
     private val callback = object : LauncherApps.Callback() {
-        private fun refresh() {
+        /** Only the [changed] packages reload their labels (one app update used to reload all of them). */
+        private fun refresh(vararg changed: String) {
             val app = appContext ?: return
             try {
-                val fresh = queryLauncher(app)
+                val reuse = reusableLabels(app, apps.filter { it.component.packageName !in changed })
+                val fresh = queryLauncher(app, reuse)
                 if (fresh.isEmpty() && apps.isNotEmpty()) { // same rule as load(): never wipe a working index
                     degrade("package change: launcher returned no apps; keeping the index")
                     Io.main.post { ensureLoaded() }
                     return
                 }
+                if (reuse.isEmpty()) labelsLoaded(app)
                 publish(app, fresh)
                 writeSnapshot(app, fresh)
             } catch (e: RuntimeException) {
@@ -314,15 +340,16 @@ internal object SearchIndex {
                 Io.main.post { ensureLoaded() }
             }
         }
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = refresh()
-        override fun onPackageAdded(packageName: String, user: UserHandle) = refresh()
-        override fun onPackageChanged(packageName: String, user: UserHandle) = refresh()
-        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refresh()
-        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refresh()
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = refresh(packageName)
+        override fun onPackageAdded(packageName: String, user: UserHandle) = refresh(packageName)
+        override fun onPackageChanged(packageName: String, user: UserHandle) = refresh(packageName)
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refresh(*packageNames)
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refresh(*packageNames)
     }
 
     private fun key(c: ComponentName, serial: Long) = "${c.packageName}/${c.className}/$serial"
     private fun prefs(app: Context) = app.getSharedPreferences("flick", Context.MODE_PRIVATE)
     private const val KEY_IME = "imeHeightPx"
+    private const val KEY_LABEL_LOCALE = "labelLocale"
     private const val SNAPSHOT = "apps.tsv"
 }

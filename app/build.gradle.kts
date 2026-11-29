@@ -14,7 +14,7 @@ android {
         applicationId = "dev.flick"
         minSdk = 36
         targetSdk = 37
-        versionCode = 6
+        versionCode = 7
         versionName = "1.3.2"
         // One target phone (arm64): don't ship Compose's native graphics-path lib for 3 other ABIs.
         ndk { abiFilters += "arm64-v8a" }

@@ -34,6 +34,14 @@ class LaunchAnimTest {
         assertEquals(icon.width(), opts.getInt("android:activity.animWidth"))
     }
 
+    @Test fun quick_isTheDefault_andKeepsTheIconBounds() {
+        val spec = LaunchAnim.build(attachedView(), Rect(100, 1800, 268, 1968), animatorsOn = true)!!
+        assertEquals(168, spec.sourceBounds.width())
+        assertEquals(1 /* ActivityOptions.ANIM_CUSTOM */, spec.options!!.getInt("android:activity.animType"))
+        assertNull(LaunchAnim.quick(attachedView().context, mode = "quick", animatorsOn = false))
+        assertNull(LaunchAnim.quick(attachedView().context, mode = "scale", animatorsOn = true))
+    }
+
     @Test fun clipReveal_isTheAlternative() {
         val spec = LaunchAnim.build(attachedView(), Rect(100, 1800, 268, 1968), mode = "clip", animatorsOn = true)
         assertEquals(11 /* ActivityOptions.ANIM_CLIP_REVEAL */, spec!!.options!!.getInt("android:activity.animType"))

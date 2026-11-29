@@ -220,8 +220,9 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
     internal fun launchApp(app: AppEntry, iconInWindow: Rect? = null) {
         Trace.beginSection("Flick.launch")
         val spec = panel?.let { LaunchAnim.build(it.view, iconInWindow) }
+        val options = if (spec != null) spec.options else LaunchAnim.quick(context) // no icon on screen
         dismissThenStart(app.component, { started -> if (started) SearchIndex.recordLaunch(app) }) {
-            context.getSystemService(LauncherApps::class.java).startMainActivity(app.component, app.user, spec?.sourceBounds, spec?.options)
+            context.getSystemService(LauncherApps::class.java).startMainActivity(app.component, app.user, spec?.sourceBounds, options)
         }
         Trace.endSection()
     }
@@ -232,7 +233,7 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
 
     /** Hides, then starts [intent]. [done] (main thread): false if nothing could take it. */
     internal fun startIntent(intent: Intent, done: (started: Boolean) -> Unit) {
-        dismissThenStart(intent, done) { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        dismissThenStart(intent, done) { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), LaunchAnim.quick(context)) }
     }
 
     /** Long-press on an app: its system App info page (LauncherApps covers work-profile apps too). */

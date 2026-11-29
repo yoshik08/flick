@@ -40,9 +40,9 @@ class SpringsTest {
         assertEquals(0f, Springs.criticallyDampedFrom(x0, 2000f, 2f, d), 0.5f)
     }
 
-    @Test fun snappy_mostOfTheWayIn100ms_settledBy400ms() {
-        assertTrue(Springs.criticallyDamped(0.1f, d) > 0.7f)
-        assertTrue(Springs.settled(Springs.criticallyDamped(0.4f, d)))
+    @Test fun flick_mostOfTheWayIn60ms_settledBy200ms() {
+        assertTrue(Springs.criticallyDamped(0.06f, d) > 0.7f)
+        assertTrue(Springs.settled(Springs.criticallyDamped(0.2f, d)))
     }
 
     @Test fun designUsesTheSpringDuration() {

@@ -38,16 +38,17 @@ It takes the phone's default digital assistant slot, so the corner swipe opens F
   <tr><td><b>Price</b></td><td>Free. No ads, no account</td></tr>
   <tr><td><b>Permissions</b></td><td>None with only Apps on. Optional sources ask for theirs only when you switch them on</td></tr>
   <tr><td><b>Speed</b></td><td>Gesture to first frame in 19.5–23.7 ms (p50, warm), measured on the Nord 4 with v1.0</td></tr>
-  <tr><td><b>Latest</b></td><td><a href="https://github.com/yoshik08/flick/releases/latest">1.3.1</a>, see <a href="#whats-new-in-13">what's new</a></td></tr>
+  <tr><td><b>Latest</b></td><td><a href="https://github.com/yoshik08/flick/releases/latest">1.3.2</a>, see <a href="#whats-new-in-13">what's new</a></td></tr>
 </table>
 
 ## What's new in 1.3
 
-- **The panel goes away when you tap something (1.3.2, not released yet).** Flick waited for Android to hide it while it was busy starting the app, so the panel could stay on screen. It now hides itself first. Also fixed: a quick second tap no longer opens a second app, "whats app" and "you tube" find WhatsApp and YouTube, typing after scrolling shows the best match again, `1,5*2` no longer answers 30, and app icons stay loaded after you close Settings. Tested without the phone so far.
+- **Faster all round (1.3.2).** The panel settles in about 0.18 s instead of 0.35 s, and apps open with a short 0.12 s animation instead of Android's longer one. When the phone has closed Flick in the background, it comes back sooner: it no longer reloads every app's name, and it gets your apps and their icons ready first. Results also stay below the status bar.
+- **The panel goes away when you tap something (1.3.2).** Flick waited for Android to hide it while it was busy starting the app, so the panel could stay on screen. It now hides itself first. Also fixed: a quick second tap no longer opens a second app, "whats app" and "you tube" find WhatsApp and YouTube, typing after scrolling shows the best match again, `1,5*2` no longer answers 30, and app icons stay loaded after you close Settings.
 - **Fixed "Loading your apps…" (1.3.1).** 1.3.0 could open with an empty panel that found nothing when you typed. Flick only loaded your apps when Android started its assistant service, but Android can show the panel without starting that service (for example right after an update). Now the panel loads your apps itself. Settings has a new **Status** card: whether the service is running, how many apps are loaded, and the last error.
 - **A clean panel on every swipe.** The Ask AI card stays hidden until you type, then appears above the search field. Clearing the field or reopening Flick hides it again.
 - **What you see is what Go does.** The highlighted row is always the action Go takes for the text in the field. A slow search source can no longer make Go open a search for what you typed a moment ago. If you press Go while a source is still answering (at most 0.15 s), Flick waits for it.
-- **Apps open from their icon,** with Android's own launch animation growing the app out of the icon you touched. Switch it off in Settings under Extras.
+- **Apps can open from their icon,** with Android's own launch animation growing the app out of the icon you touched. It takes longer, so since 1.3.2 it is off by default; switch it on in Settings under Extras.
 - **Sturdier after idle.** A damaged cache file or a temporary Android error no longer stops Flick from loading your apps, and the Quick Settings tile and launcher shortcut wait a moment while Android restarts Flick's service.
 
 1.3.0 was released without being tested on the phone. Older versions are listed under [Earlier versions](#earlier-versions).
@@ -87,7 +88,7 @@ Turn them on in the Flick app. Each one asks for its permission only when you sw
 
 ## Get started
 
-1. **Download** `flick-1.3.1.apk` from the [latest release](https://github.com/yoshik08/flick/releases/latest) and install it. You may need to allow installs from your browser or file manager. Updating over an older Flick keeps your settings and launch history.
+1. **Download** `flick-1.3.2.apk` from the [latest release](https://github.com/yoshik08/flick/releases/latest) and install it. You may need to allow installs from your browser or file manager. Updating over an older Flick keeps your settings and launch history.
 2. **Make Flick the assistant.** Open **Flick** from the app drawer and tap **Default digital assistant**. That opens the system's default assistant screen: pick **Flick**.
 3. **Turn on the corner gesture.** On OxygenOS this is under **System navigation → Gestures**: use gesture navigation and turn on the digital-assistant corner swipe.
 4. **Swipe in from a bottom corner.** Flick opens with the keyboard up.

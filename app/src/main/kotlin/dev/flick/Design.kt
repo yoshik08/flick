@@ -90,8 +90,9 @@ internal class Design(
             titleWeight = FontWeight.Medium, headerTracking = 0.6.sp,
             gridIcon = 56.dp, rowIcon = 40.dp, rowHeight = 56.dp, fieldHeight = 52.dp, aiBarHeight = 56.dp, aiIcon = 34.dp,
             blurDp = 40.dp,
-            // v1.1 "snappy": shorter spring, shorter travel (16 dp keeps every frame's step under 4 px).
-            enterDurationS = Springs.ENTER_DURATION_S, enterRise = 16.dp, enterScaleFrom = 0.97f, enterAlphaFrom = 0.6f,
+            // 1.3.2 "flick": twice as fast, half the travel (8 dp keeps every frame's step under 4 px), and
+            // nearly opaque on frame 1, so the panel reads as there at once.
+            enterDurationS = Springs.ENTER_DURATION_S, enterRise = 8.dp, enterScaleFrom = 0.985f, enterAlphaFrom = 0.85f,
         )
 
         /** Phase 3 pick. Ink and Tint are in git history (commit 243fcf3) and perf/phase3 sheets. */

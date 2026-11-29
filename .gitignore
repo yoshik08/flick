@@ -5,3 +5,5 @@ local.properties
 .idea/
 *.iml
 .kotlin/
+# capture-assistant-state.ps1 output: full logcat/dumpsys from the phone (personal data), never commit
+perf/diag/

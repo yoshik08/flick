@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,6 +131,10 @@ internal class SearchPanel(private val context: Context, private val session: Fl
     private var suggestions by mutableStateOf(SearchIndex.suggestions)
     private var indexTick by mutableIntStateOf(0)
     private var iconTick by mutableIntStateOf(0)
+    @android.annotation.SuppressLint("DiscouragedApi", "InternalInsetResource")
+    private val statusBarPx = context.resources.run {
+        getIdentifier("status_bar_height", "dimen", "android").let { if (it != 0) getDimensionPixelSize(it) else 0 }
+    }
     /** Plugin sections, tagged with the query and show they belong to. Rendered only for the current text. */
     private class PluginResult(val query: String, val token: Int, val sections: List<Section>)
     private var pluginResult by mutableStateOf<PluginResult?>(null)
@@ -408,7 +413,11 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         // Results may grow up to just below the status bar. Uses the resting keyboard height, not the live
         // per-frame inset, so it doesn't recompose during the keyboard animation.
         val windowPx = LocalWindowInfo.current.containerSize.height
-        val topPx = WindowInsets.statusBars.getTop(density) + with(density) { 16.dp.roundToPx() }
+        // The session window (TYPE_VOICE_INTERACTION) sits ABOVE the status bar, so it gets no status-bar inset
+        // (measured on the Nord 4: 0, the card ran under the clock/punch-hole). Fall back to the cutout and the
+        // system's status_bar_height (121 px there), read once.
+        val topPx = maxOf(WindowInsets.statusBars.getTop(density), WindowInsets.displayCutout.getTop(density), statusBarPx) +
+            with(density) { 16.dp.roundToPx() }
         val restPx = maxOf(imeTargetPx, nav.getBottom(density))
         val ai = showAi.value // recomposes this scope only when the card appears or disappears
         val aiPx = if (ai) with(density) { (d.aiBarHeight + d.gap).roundToPx() } else 0

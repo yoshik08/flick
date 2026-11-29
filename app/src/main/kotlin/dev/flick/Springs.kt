@@ -17,13 +17,13 @@ import kotlin.math.exp
  */
 internal object Springs {
     /**
-     * Panel entrance: rise + scale + fade, bounce 0. v1.1: 0.4 → 0.24 s. 74% there after 100 ms,
-     * settled (99.9%) at ~0.35 s, so the panel lands while the keyboard is still rising.
+     * Panel entrance: rise + scale + fade, bounce 0. v1.1: 0.4 → 0.24 s; 1.3.2: 0.12 s. 79% there after
+     * 58 ms (7 frames), settled (99.9%) at ~0.18 s: half the blur and dim frames, too.
      */
-    const val ENTER_DURATION_S = 0.24f
+    const val ENTER_DURATION_S = 0.12f
 
     /** Swipe-down released short of dismissing: back to rest, carrying the finger's velocity. */
-    const val DRAG_BACK_DURATION_S = 0.28f
+    const val DRAG_BACK_DURATION_S = 0.2f
 
     const val FRAME_NS = 8_333_333L // 120 Hz panel on the target phone
 

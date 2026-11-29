@@ -61,14 +61,15 @@ It opens instantly, finds things, launches them, and disappears.
   on read (`AskAi.current()`).
 - Icon-origin launch: `IconAnchors` (Modifier.Node registered on attach; coordinates read only on tap) →
   `LaunchAnim.build` (ActivityOptions scale-up or clip reveal, built before the hide) →
-  `LauncherApps.startMainActivity(…, sourceBounds, options)`. `Features.launchAnim` scale|clip|off.
+  `LauncherApps.startMainActivity(…, sourceBounds, options)`. `Features.launchAnim`
+  quick (default since 1.3.2: `res/anim/launch_in`, 120 ms, also for links/AI) | scale | clip | off.
 - `Plugin` is the only interface. `AppsPlugin` is sync on main; `PluginRegistry` instantiates optional
   plugins (`Plugins.kt`) only when on; `PluginRunner` runs them on threads, 150 ms deadline.
 - UI: Compose (`SearchPanel`), tokens in `Design.kt` (Frost). The ComposeView covers only the panel + the
   keyboard gap; the dim is a plain View background, so typing never redraws the full screen.
 - Open motion (`Choreo`, `Springs`): panel anchored on frame 1 where it rests (above the keyboard's final top,
   height remembered in `SearchIndex.imeHeightPx`); entrance = one critically damped spring (bounce 0, duration
-  0.24 s since v1.1; settles in ~0.35 s) on layer properties + progressive window background blur. The keyboard uses
+  0.12 s since 1.3.2; settles in ~0.18 s) on layer properties + progressive window background blur. The keyboard uses
   the system animation; the UI thread must stay idle during it (InsetsController drives it from OUR thread).
 - Entry points: assistant gesture; `OpenFlickActivity` trampoline for the launcher shortcut and the QS tile
   (`FlickTileService`); `SettingsActivity` = launcher icon; `DebugReceiver` (adb-only, DUMP permission).
@@ -141,6 +142,19 @@ It opens instantly, finds things, launches them, and disappears.
 - OxygenOS (OnePlus Nord 4): background processes get killed and firmware updates reset battery settings.
   If an open is ever cold, check whether the process died before you optimize code. The display is
   120 Hz, so the frame budget is 8.3 ms.
+- OxygenOS memory guard ("Athena", in system_server; `adb shell dumpsys athenaservice config`) kills Flick at
+  adj 100 whenever MemAvailable < 2.0 GB (cleans to 2.2 GB): seen every 5–15 min on 2026-11-29 (`am_kill ...
+  o-kill(4010)`). It protects only the top-3 recently used / Recents-locked apps; the deviceidle whitelist does
+  NOT help (microG and Play Store are on it and get killed). The system restarts the service 14–83 s later
+  (`restartService`); a swipe in between cold-starts Flick through the session binding and works. So: keep
+  process start cheap (the index reuses snapshot labels; no per-app resource loads on restart).
+- The session window (TYPE_VOICE_INTERACTION) sits ABOVE the status bar, so `WindowInsets.statusBars` is 0
+  there. Bound things by `status_bar_height` / the cutout instead (SearchPanel does).
+- Reproducing a kill: `am crash dev.flick` = dead process with a pending restart (closest to an Athena kill).
+  `am stop-app` rebinds at once; `cmd package compile` no longer kills the process on OOS 16.0.5.1302.
+- `dumpsys thermalservice` lists CACHED temperatures first (looked like 80–90 °C at idle); read the
+  "Current temperatures from HAL" block or /sys/class/thermal. Big cores were capped at 2.19/2.30 GHz while cool.
+- An install floods logcat: the main buffer rotated within 3 s. `adb logcat -G 16M` first (measure-opens does).
 - Cross-window blur needs API 31+ and can be disabled at runtime (battery saver, device policy).
   Check `WindowManager.isCrossWindowBlurEnabled()` and fall back to a scrim.
 

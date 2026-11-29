@@ -52,9 +52,9 @@ $role = Save 'role-holders' @('shell', 'cmd', 'role', 'get-role-holders', 'andro
 $s.roleHolders = if ($role -match 'Unknown|Exception|not found|Error') { "unsupported: $($role.Trim())" } else { $role.Trim() }
 $s.voiceInteractionService = (Save 'secure-voice_interaction_service' @('shell', 'settings', 'get', 'secure', 'voice_interaction_service')).Trim()
 $s.assistantSetting = (Save 'secure-assistant' @('shell', 'settings', 'get', 'secure', 'assistant')).Trim()
-Save 'secure-assist-keys' @('shell', 'settings list secure | grep -i -E "assist|voice|navigation"') | Out-Null
-Save 'global-assist-keys' @('shell', 'settings list global | grep -i -E "assist|low_power|navigation"') | Out-Null
-Save 'system-assist-keys' @('shell', 'settings list system | grep -i -E "assist|gesture|corner"') | Out-Null
+Save 'secure-assist-keys' @('shell', 'settings list secure | grep -i -E ''assist|voice|navigation''') | Out-Null
+Save 'global-assist-keys' @('shell', 'settings list global | grep -i -E ''assist|low_power|navigation''') | Out-Null
+Save 'system-assist-keys' @('shell', 'settings list system | grep -i -E ''assist|gesture|corner''') | Out-Null
 
 # Is the system's binding live, and does Flick itself say it's ready? (Diag dump; no polling.)
 $vi = Save 'dumpsys-voiceinteraction' @('shell', 'dumpsys', 'voiceinteraction')
@@ -73,10 +73,10 @@ $s.standbyBucket = (Save 'standby-bucket' @('shell', 'am', 'get-standby-bucket',
 # Power / screen / lock state.
 $s.batterySaver = (Save 'low-power' @('shell', 'settings', 'get', 'global', 'low_power')).Trim()
 Save 'dumpsys-battery' @('shell', 'dumpsys', 'battery') | Out-Null
-$s.deviceIdle = (Save 'deviceidle' @('shell', 'dumpsys deviceidle | grep -E "mState|mLightState|mScreenOn|mCharging"')).Trim() -replace "`n", ' | '
+$s.deviceIdle = (Save 'deviceidle' @('shell', 'dumpsys deviceidle | grep -E ''mState|mLightState|mScreenOn|mCharging''')).Trim() -replace "`n", ' | '
 $s.powerExempt = (Save 'deviceidle-whitelist' @('shell', 'dumpsys deviceidle whitelist')) -match $Pkg
-$s.window = (Save 'window-state' @('shell', 'dumpsys window | grep -E "mCurrentFocus|mFocusedApp|isKeyguardShowing|mShowingDream|KeyguardShowing"')).Trim() -replace "`n", ' | '
-$s.wakefulness = (Save 'power' @('shell', 'dumpsys power | grep -E "mWakefulness=|mHoldingDisplaySuspendBlocker|Display Power"')).Trim() -replace "`n", ' | '
+$s.window = (Save 'window-state' @('shell', 'dumpsys window | grep -E ''mCurrentFocus|mFocusedApp|isKeyguardShowing|mShowingDream|KeyguardShowing''')).Trim() -replace "`n", ' | '
+$s.wakefulness = (Save 'power' @('shell', 'dumpsys power | grep -E ''mWakefulness=|mHoldingDisplaySuspendBlocker|Display Power''')).Trim() -replace "`n", ' | '
 
 # Logs: crashes, and a window around Flick / ActivityManager / voice interaction / SystemUI.
 Save 'logcat-crash' @('logcat', '-b', 'crash', '-d', '-v', 'threadtime') | Out-Null

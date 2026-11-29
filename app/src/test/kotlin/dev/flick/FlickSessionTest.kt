@@ -54,7 +54,7 @@ class FlickSessionTest {
             // The framework wraps the session's context in a window context: keep it this recording one.
             override fun createWindowContext(display: Display, type: Int, options: Bundle?): Context = this
             override fun createWindowContext(type: Int, options: Bundle?): Context = this
-            override fun startActivity(intent: Intent) {
+            override fun startActivity(intent: Intent, options: Bundle?) {
                 launches += "${intent.action} main=${Looper.myLooper() == Looper.getMainLooper()}"
                 if (intent.action == "nobody.takes.this") throw ActivityNotFoundException()
             }

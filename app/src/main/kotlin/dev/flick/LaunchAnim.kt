@@ -2,6 +2,7 @@ package dev.flick
 
 import android.animation.ValueAnimator
 import android.app.ActivityOptions
+import android.content.Context
 import android.graphics.Rect
 import android.os.Bundle
 import android.view.View
@@ -73,6 +74,11 @@ private class AnchorElement(val anchors: IconAnchors, val key: String) : Modifie
 internal object LaunchAnim {
     class Spec(val sourceBounds: Rect, val options: Bundle?)
 
+    /** The default: the app is usable after 120 ms instead of ~1/3 s. Also for links, AI apps and settings. */
+    fun quick(context: Context, mode: String = Features.launchAnim, animatorsOn: Boolean = ValueAnimator.areAnimatorsEnabled()): Bundle? =
+        if (mode != "quick" || !animatorsOn) null
+        else ActivityOptions.makeCustomAnimation(context, R.anim.launch_in, R.anim.launch_hold).toBundle()
+
     fun build(source: View, iconInWindow: Rect?, mode: String = Features.launchAnim, animatorsOn: Boolean = ValueAnimator.areAnimatorsEnabled()): Spec? {
         if (iconInWindow == null || iconInWindow.isEmpty || !source.isAttachedToWindow) return null
         val win = IntArray(2).also { source.getLocationInWindow(it) }
@@ -82,6 +88,7 @@ internal object LaunchAnim {
         val dm = source.resources.displayMetrics
         if (!Rect.intersects(onScreen, Rect(0, 0, dm.widthPixels, dm.heightPixels))) return null
         if (mode == "off" || !animatorsOn) return Spec(onScreen, null)
+        if (mode == "quick") return Spec(onScreen, quick(source.context, mode, animatorsOn))
         // Relative to the source view, as ActivityOptions expects.
         val x = iconInWindow.left - win[0]
         val y = iconInWindow.top - win[1]

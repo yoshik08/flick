@@ -1,7 +1,7 @@
 # HANDOFF
 Claude keeps this file current and ≤ 60 lines. Replace content; don't append a log.
 
-State 2026-12-27: latest release v1.3.1; 1.3.2 on master. Both built WITHOUT the Nord; device items ⏳.
+State 2026-12-27: 2026-12-29: v1.3.2 released (versionCode 7), incl. b73f8ff (label reuse, status-bar bound). 1.3.2 built WITHOUT the Nord; device items ⏳.
 ## vNext done (local evidence: 54 unit/Robolectric tests pass; release APK 2.0 MB)
 1. Ask AI hidden until typed: one derived Boolean (`showAskAi`) drives reserved height + card; blank, whitespace,
    clear and reopen give back the row + spacer (PanelTest asserts grid position unchanged). AI resolution moved
@@ -24,11 +24,13 @@ The session can show WITHOUT the assistant service's onReady (once the only call
 is now also called from the session and Settings. Not confirmed on device: Status "Assistant service: not
 running" while the panel works = the idle-swipe bug's likely layer (service unbound, session still bindable).
 
-## 1.3.2 on master, NOT released or run on the Nord (62 tests pass)
+## 1.3.2 speed pass: entrance 0.24 → 0.12 s, launch anim "quick" 120 ms (was scale-up ~1/3 s), Io thread at normal
+priority until snapshot + suggestion icons are live, label reuse. NOT measured on the Nord: re-run measure-opens/-keys.
+## 1.3.2 fixes, not run on the Nord
 "Still displaying after app is clicked": hide() waited for system_server's reply on a main thread blocked by
 startMainActivity. Now hidden locally first, launches off main, one launch per show. Also: joined-name matching,
 comma rules in Calc, scroll reset on typing, icon trim only on BACKGROUND, no empty-index wipe, Diag formats at dump.
-CI: `build-apk.yml` on push; needs secret FLICK_KEYSTORE_B64 for APKs that update the installed app. On the Nord:
+CI: `build-apk.yml` on push; secret FLICK_KEYSTORE_B64 is set (PC debug.keystore = release key). On the Nord:
 tap game + web + Play, cold/warm; type right after closing Settings (icons there at once?).
 
 ## Hypothesis to test first (not a diagnosis)

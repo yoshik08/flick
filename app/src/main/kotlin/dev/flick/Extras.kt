@@ -12,8 +12,11 @@ internal object Features {
         private set
     @Volatile var calculator = true
         private set
-    /** App launch animation: "scale" (scale up from the tapped icon), "clip" (clip reveal), "off" (system default). */
-    @Volatile var launchAnim = "scale"
+    /**
+     * App launch animation: "quick" (Flick's own, 120 ms), "scale" (Android's scale-up from the tapped icon,
+     * ~1/3 s), "clip" (clip reveal), "off" (system default).
+     */
+    @Volatile var launchAnim = "quick"
         private set
     /** Ask AI order by package: the bar's order, and the first installed one is what Go asks. */
     @Volatile var aiOrder: List<String> = AskAi.PROVIDERS.map { it.pkg }
@@ -27,7 +30,7 @@ internal object Features {
         val p = prefs(context)
         askAi = p.getBoolean(KEY_AI, true)
         calculator = p.getBoolean(KEY_CALC, true)
-        launchAnim = p.getString(KEY_ANIM, "scale").takeIf { it in ANIMS } ?: "scale"
+        launchAnim = p.getString(KEY_ANIM, "quick").takeIf { it in ANIMS && it != "off" } ?: "quick" // "off" was the old switch: quick now
         val known = AskAi.PROVIDERS.map { it.pkg }
         val saved = p.getString(KEY_AI_ORDER, null)?.split(',')?.filter { it in known }.orEmpty()
         aiOrder = (saved + known).distinct()
@@ -67,7 +70,7 @@ internal object Features {
     private const val KEY_CALC = "calculator"
     private const val KEY_AI_ORDER = "aiOrder"
     private const val KEY_ANIM = "launchAnim"
-    private val ANIMS = setOf("scale", "clip", "off")
+    private val ANIMS = setOf("quick", "scale", "clip", "off")
 }
 
 /**
