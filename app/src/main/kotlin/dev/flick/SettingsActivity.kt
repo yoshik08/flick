@@ -194,7 +194,8 @@ class SettingsActivity : Activity(), LifecycleOwner, SavedStateRegistryOwner {
                 for (id in PluginRegistry.order) {
                     val info = PluginRegistry.optional.first { it.id == id }
                     val note = if (id == "files") info.rationale + " Documents would need All files access, which Flick doesn't use." else info.rationale
-                    PluginRow(info.title, note, PluginRegistry.isOn(id), enabled = true, c = c, onToggle = { toggle(info, it) },
+                    // A permission Android took back means it isn't searching: show it off, so switching it on asks again.
+                    PluginRow(info.title, note, PluginRegistry.isOn(id) && PluginRegistry.hasPermissions(info), enabled = true, c = c, onToggle = { toggle(info, it) },
                         onUp = { PluginRegistry.move(id, -1); tick++ }, onDown = { PluginRegistry.move(id, +1); tick++ })
                 }
             }

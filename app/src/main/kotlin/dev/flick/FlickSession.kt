@@ -118,6 +118,9 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
         Log.i(Perf.TAG, "display mode ${peak.modeId} @ ${peak.refreshRate} Hz")
     }
 
+    /** True only while a failed launch's `done` runs, so it may start its fallback although we're closed. */
+    private var fallingBack = false
+
     /** Set by [hide]; cleared on show. Makes every dismiss path idempotent (launch, back, outside tap...). */
     private var closing = false
 
@@ -245,6 +248,9 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
      * thread, right away. (The system lets a bound assistant start activities without a visible window.)
      */
     private fun dismissThenStart(what: Any, done: (started: Boolean) -> Unit, start: () -> Unit) {
+        // One launch per show: a second tap can land before the hidden window's last frame. A fallback is
+        // the same launch, still going.
+        if (closing && !fallingBack) return
         close()
         Thread({
             val started = try {
@@ -255,7 +261,11 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
                 Log.w(Perf.TAG, "can't start $what: $e")
                 false
             }
-            Io.main.post { done(started) }
+            Io.main.post {
+                fallingBack = !started
+                done(started)
+                fallingBack = false
+            }
         }, "flick-launch").start()
     }
 }

@@ -1,0 +1,74 @@
+name: Build APK
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Certificate of every released Flick APK. Android only installs an update signed with the same key.
+      RELEASE_CERT: dddd5e683de30527ad65b2627a12e7c6d8ca15124dd9222dbecd112deaf8874d
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      # The release build is signed with the debug keystore (app/build.gradle.kts). Optional secret
+      # FLICK_KEYSTORE_B64 = base64 of the PC's %USERPROFILE%\.android\debug.keystore. Without it Gradle
+      # makes a throwaway key, and that APK can't update an installed Flick.
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.FLICK_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            printf '%s' "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          fi
+
+      - name: Unit tests and release APK
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --console=plain
+
+      - name: Name the APK and check its signature
+        id: apk
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          apk=app/build/outputs/apk/release/app-release.apk
+          version=$("$tools/aapt2" dump badging "$apk" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p")
+          cert=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          name="flick-$version"
+          if [ "$cert" = "$RELEASE_CERT" ]; then
+            echo "Signed with Flick's release key: installs over your current Flick." >> "$GITHUB_STEP_SUMMARY"
+          else
+            name="$name-other-key"
+            echo "::warning::Not signed with Flick's release key (secret FLICK_KEYSTORE_B64 missing or different). Android won't install this APK over an existing Flick."
+          fi
+          mkdir -p out && cp "$apk" "out/$name.apk"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          sha256sum "out/$name.apk" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: out/*.apk
+          if-no-files-found: error
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: app/build/reports/tests

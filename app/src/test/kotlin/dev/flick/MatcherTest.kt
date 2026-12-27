@@ -78,4 +78,14 @@ class MatcherTest {
         assertEquals("ytm", k.initials)
         assertEquals(listOf(0, 3, 8), k.wordStarts.toList())
     }
+
+    /** People split names the label joins: "whats app", "you tube". That used to be "No apps match". */
+    @Test fun spacesInTheQuery_stillFindJoinedNames() {
+        val names = listOf("WhatsApp", "YouTube", "YouTube Music", "Google Maps", "Clash Royale")
+        fun find(q: String) = Matcher.rank(q, names, { MatchKey.of(it) }, { 0.0 }, 5)
+        assertEquals(listOf("WhatsApp"), find("whats app"))
+        assertEquals("YouTube", find("you tube").first())
+        assertEquals("a real space still matches as typed", listOf("Clash Royale"), find("clash roy"))
+        assertEquals("a question is not an app name", emptyList<String>(), find("go to maps"))
+    }
 }

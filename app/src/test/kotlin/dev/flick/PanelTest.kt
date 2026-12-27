@@ -20,11 +20,14 @@ import android.util.LruCache
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
@@ -250,6 +253,28 @@ class PanelTest {
         rule.waitForIdle()
         // No share target in the fake: the presented action falls back to copy + open, with the current text.
         assertEquals("how tall is everest", clipboard())
+    }
+
+    /** Scrolled up to see more, then typed on: the new best match (what Go does) must be on screen. */
+    @Test fun typingAfterScrolling_bringsTheBestMatchBack() {
+        val many = object : Plugin {
+            override val id = "files"
+            override val title = "Files"
+            override val defaultEnabled = false
+            override val requiredPermissions = emptyArray<String>()
+            override fun search(query: String, limit: Int, cancel: CancellationSignal) = List(20) { Hit("file:$it", "File $it") {} }
+        }
+        open(plugins = listOf(many))
+        type("ma")
+        rule.waitUntil(3000) { exists("File 0") }
+        val best = rule.onNodeWithText("Magisk")
+        best.assertIsDisplayed()
+        rule.onNodeWithText("File 19").performScrollTo()
+        best.assertIsNotDisplayed()
+        type("mag")
+        rule.waitUntil(3000) { exists("File 0") }
+        rule.waitForIdle()
+        best.assertIsDisplayed()
     }
 
     @Test fun hardwareEnter_onCalculation_copiesTheAnswer() {

@@ -43,6 +43,7 @@ It takes the phone's default digital assistant slot, so the corner swipe opens F
 
 ## What's new in 1.3
 
+- **The panel goes away when you tap something (1.3.2, not released yet).** Flick waited for Android to hide it while it was busy starting the app, so the panel could stay on screen. It now hides itself first. Also fixed: a quick second tap no longer opens a second app, "whats app" and "you tube" find WhatsApp and YouTube, typing after scrolling shows the best match again, `1,5*2` no longer answers 30, and app icons stay loaded after you close Settings. Tested without the phone so far.
 - **Fixed "Loading your apps…" (1.3.1).** 1.3.0 could open with an empty panel that found nothing when you typed. Flick only loaded your apps when Android started its assistant service, but Android can show the panel without starting that service (for example right after an update). Now the panel loads your apps itself. Settings has a new **Status** card: whether the service is running, how many apps are loaded, and the last error.
 - **A clean panel on every swipe.** The Ask AI card stays hidden until you type, then appears above the search field. Clearing the field or reopening Flick hides it again.
 - **What you see is what Go does.** The highlighted row is always the action Go takes for the text in the field. A slow search source can no longer make Go open a search for what you typed a moment ago. If you press Go while a source is still answering (at most 0.15 s), Flick waits for it.
@@ -184,6 +185,8 @@ Needs JDK 21 and the Android SDK (compileSdk 37). On Windows:
 .\gradlew.bat :app:testDebugUnitTest   # unit tests
 .\gradlew.bat :app:assembleRelease     # app\build\outputs\apk\release\app-release.apk
 ```
+
+On GitHub, the **Build APK** workflow (`.github/workflows/build-apk.yml`) tests and builds every push to `master`; the APK is under the run's Artifacts. To let those APKs install over a released Flick, add the repository secret `FLICK_KEYSTORE_B64` with your PC's debug keystore. In PowerShell this copies it to the clipboard: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.android\debug.keystore")) | Set-Clipboard`. Without the secret the APK's name ends in `-other-key`, and Android asks you to uninstall Flick first.
 
 Screenshots without a phone: `.\gradlew.bat :app:testDebugUnitTest --tests dev.flick.PanelTest -Pflick.shots=1` renders the real panel and Settings screen (Robolectric) into `perf/shots/`. Each screenshot is saved only after the test checks what's on screen.
 

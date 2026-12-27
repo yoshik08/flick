@@ -73,11 +73,15 @@ class FlickInteractionService : VoiceInteractionService() {
         Log.w(Perf.TAG, "show failed args=${args.keySet()}")
     }
 
-    /** Memory pressure: keep only what the next instant open needs (suggestion icons + Ask AI). */
+    /**
+     * Memory pressure: keep only what the next instant open needs (suggestion icons + Ask AI). Since Android 14
+     * only UI_HIDDEN and BACKGROUND are sent, and UI_HIDDEN isn't pressure (it follows closing Settings):
+     * trimming on it made icons pop in on the next search.
+     */
     @Deprecated("Deprecated in Java")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             IconCache.trimTo(SearchIndex.suggestions + AskAi.resolvedApps())
             Log.i(Perf.TAG, "trimMemory level=$level: icon cache trimmed to suggestions + Ask AI")
         }

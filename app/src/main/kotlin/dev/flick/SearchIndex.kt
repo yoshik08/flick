@@ -125,8 +125,7 @@ internal object SearchIndex {
     fun recordLaunch(entry: AppEntry) {
         val app = appContext ?: return
         Frecency.record(app, entry.key)
-        val list = apps
-        Io.handler.post { recomputeSuggestions(list, notify = true) }
+        Io.handler.post { recomputeSuggestions(apps, notify = true) } // read on Io: a queued refresh may replace it first
     }
 
     fun rememberImeHeight(px: Int) {
@@ -303,6 +302,11 @@ internal object SearchIndex {
             val app = appContext ?: return
             try {
                 val fresh = queryLauncher(app)
+                if (fresh.isEmpty() && apps.isNotEmpty()) { // same rule as load(): never wipe a working index
+                    degrade("package change: launcher returned no apps; keeping the index")
+                    Io.main.post { ensureLoaded() }
+                    return
+                }
                 publish(app, fresh)
                 writeSnapshot(app, fresh)
             } catch (e: RuntimeException) {

@@ -12,6 +12,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.background
@@ -35,7 +36,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -237,6 +237,9 @@ internal class SearchPanel(private val context: Context, private val session: Fl
 
     private var refocusToken by mutableIntStateOf(0)
 
+    /** Results scroll; 0 = the best match, next to the field. */
+    private val resultsScroll = ScrollState(0)
+
     fun onIndexChanged() {
         suggestions = SearchIndex.suggestions
         if (indexState != SearchIndex.state) indexState = SearchIndex.state
@@ -376,6 +379,7 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         LaunchedEffect(Unit) {
             snapshotFlow { query.text.toString() }.collect { q ->
                 if (pendingGo != null && pendingGo != q) pendingGo = null // edited since Go: drop it
+                if (resultsScroll.value != 0) resultsScroll.scrollTo(0) // new text: its best match must be visible
                 // No plugins on (the default): nothing to run and no state to write, so a keystroke stays one
                 // recomposition. Otherwise every delivery is tagged with its query and show.
                 if (PluginRegistry.enabled.isEmpty() || q.isBlank()) return@collect
@@ -573,7 +577,7 @@ internal class SearchPanel(private val context: Context, private val session: Fl
         // every clickable inside it, and Compose then holds each row's press highlight for the 100 ms tap
         // timeout; disabled, the highlight lands in the same frame as the finger. (maxValue is Int.MAX_VALUE
         // until first measured: treating that as "fits" avoids a second composition on the first keystroke.)
-        val scroll = rememberScrollState()
+        val scroll = resultsScroll
         Column(
             Modifier.verticalScroll(scroll, enabled = scroll.maxValue in 1 until Int.MAX_VALUE, reverseScrolling = true).padding(d.panelPadding / 2),
             verticalArrangement = Arrangement.spacedBy(2.dp),

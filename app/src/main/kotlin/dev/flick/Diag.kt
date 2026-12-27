@@ -25,7 +25,8 @@ internal object Diag {
     const val TAG = "FlickDiag"
     private const val RING = 48
 
-    private val ring = ArrayDeque<String>(RING)
+    private class Event(val atMs: Long, val text: String)
+    private val ring = ArrayDeque<Event>(RING)
 
     @Volatile var serviceReadyAt = 0L // elapsedRealtime; 0 = never in this process
         private set
@@ -78,11 +79,11 @@ internal object Diag {
     fun note(what: String) = record("note", what)
 
     private fun record(scope: String, what: String) {
-        val line = "${clock()} $scope $what"
-        Log.i(TAG, "$scope $what")
+        val line = "$scope $what"
+        Log.i(TAG, line)
         synchronized(ring) {
             if (ring.size == RING) ring.removeFirst()
-            ring.addLast(line)
+            ring.addLast(Event(System.currentTimeMillis(), line)) // formatted in dump(): this runs on the hot path
         }
     }
 
@@ -161,9 +162,8 @@ internal object Diag {
         pw.println("  previous exits:")
         for (e in exitInfo) pw.println("    $e")
         pw.println("  recent events (wall clock):")
-        synchronized(ring) { for (l in ring) pw.println("    $l") }
+        synchronized(ring) { val f = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.ROOT); for (e in ring) pw.println("    ${f.format(Date(e.atMs))} ${e.text}") }
     }
 
-    private fun clock() = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.ROOT).format(Date())
     private fun wall(ms: Long?) = if (ms == null || ms <= 0) "?" else SimpleDateFormat("MM-dd HH:mm:ss", Locale.ROOT).format(Date(ms))
 }

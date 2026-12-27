@@ -106,6 +106,9 @@ internal object Calc {
             return v
         }
 
+        /** No separator, or exactly three digits between the last one and [end]. */
+        private fun lastGroup(comma: Int, end: Int) = comma < 0 || end - comma == 4
+
         private fun atom(): Double? {
             if (peek() == '(') {
                 i++
@@ -116,14 +119,19 @@ internal object Calc {
             }
             val start = i
             var dot = false
+            var comma = -1 // index of the last thousands separator
             while (i < s.length) {
                 val c = s[i]
                 if (c in '0'..'9') i++
-                else if (c == '.' && !dot) { dot = true; i++ }
-                else if (c == ',' && i + 1 < s.length && s[i + 1] in '0'..'9') i++ // 1,000 thousands separator
-                else break
+                else if (c == '.' && !dot) { if (!lastGroup(comma, i)) return null; dot = true; i++ }
+                else if (c == ',') {
+                    // Thousands separators only (1,234,567 or 12,34,567). "1,5" may mean 1.5: no answer beats 15.
+                    val group = i - (if (comma < 0) start else comma + 1)
+                    if (dot || group !in (if (comma < 0) 1..3 else 2..3)) return null
+                    comma = i++
+                } else break
             }
-            if (i == start) return null
+            if (i == start || (!dot && !lastGroup(comma, i))) return null
             return s.substring(start, i).replace(",", "").toDoubleOrNull()
         }
     }

@@ -1,8 +1,7 @@
 # HANDOFF
-
 Claude keeps this file current and ≤ 60 lines. Replace content; don't append a log.
 
-State 2026-11-28: v1.3.0 + v1.3.1 (index fix) released from master, built WITHOUT the Nord; device items ⏳.
+State 2026-12-27: latest release v1.3.1; 1.3.2 on master. Both built WITHOUT the Nord; device items ⏳.
 ## vNext done (local evidence: 54 unit/Robolectric tests pass; release APK 2.0 MB)
 1. Ask AI hidden until typed: one derived Boolean (`showAskAi`) drives reserved height + card; blank, whitespace,
    clear and reopen give back the row + spacer (PanelTest asserts grid position unchanged). AI resolution moved
@@ -18,18 +17,19 @@ State 2026-11-28: v1.3.0 + v1.3.1 (index fix) released from master, built WITHOU
    CancellationSignal to Contacts/MediaStore. zzqx regression test FAILS when the query check is removed (verified).
 4. Icon-origin launch: IconAnchors (no per-key work) → ActivityOptions scale-up (clip via adb) → startMainActivity
    with screen bounds. Off when animations are off, setting off, or bounds missing/offscreen (LaunchAnimTest).
-5. Screenshot harness fixed: the committed v1.2 typing/calculator/empty PNGs were stale (grid + text over hint);
-   deleted. PanelTest asserts content before saving perf/shots/vnext-* (blank, typing-ai, no-match, ai-off,
-   calculator, settings; light+dark).
+5. Screenshot harness: PanelTest asserts content before saving perf/shots/vnext-*.
 
 ## 1.3.1 ("Loading your apps…", no matches)
 The session can show WITHOUT the assistant service's onReady (once the only caller of SearchIndex.start). start()
 is now also called from the session and Settings. Not confirmed on device: Status "Assistant service: not
 running" while the panel works = the idle-swipe bug's likely layer (service unbound, session still bindable).
 
-## Unreleased fix (user, 2026-12-27: "still displaying after app is clicked")
-hide() waited for system_server's reply on a main thread blocked by startMainActivity; no reply = stuck. Now: hidden
-locally first, launches off main (FlickSessionTest fails on old code). On the Nord: tap game + web + Play, cold/warm.
+## 1.3.2 on master, NOT released or run on the Nord (62 tests pass)
+"Still displaying after app is clicked": hide() waited for system_server's reply on a main thread blocked by
+startMainActivity. Now hidden locally first, launches off main, one launch per show. Also: joined-name matching,
+comma rules in Calc, scroll reset on typing, icon trim only on BACKGROUND, no empty-index wipe, Diag formats at dump.
+CI: `build-apk.yml` on push; needs secret FLICK_KEYSTORE_B64 for APKs that update the installed app. On the Nord:
+tap game + web + Play, cold/warm; type right after closing Settings (icons there at once?).
 
 ## Hypothesis to test first (not a diagnosis)
 "Swipe dead until launcher open" matches a package left in the STOPPED state (force-stop by OxygenOS or
@@ -39,7 +39,7 @@ and exit reason `user_requested`/`user_stopped` in the capture before changing a
 ## On the Nord, in order (nothing done there yet; no phone settings changed)
 1. On a failure: `scripts\capture-assistant-state.ps1 -Label before` (read-only) BEFORE opening Flick; then
    `-Label after-manual-launch`, `-Label after-swipe`. Classify with the prompt's table.
-2. Install 1.3.0 (`dev-install.ps1` reassigns the role — after the capture), regenerate the baseline profile.
+2. Install 1.3.2 (`dev-install.ps1` reassigns the role — after the capture), regenerate the baseline profile.
 3. Acceptance: both corners after normal use / screen-off idle / swipe-away from Recents / update / first unlock
    after reboot; separate explicit force-stop case. Record attempts, visible successes, failures by Diag stage.
 4. Ask AI with real apps (share target lands in composer?); Back once / cancelled predictive Back / Gboard

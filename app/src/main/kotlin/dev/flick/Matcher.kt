@@ -83,10 +83,14 @@ internal object Matcher {
     fun <T> rank(query: CharSequence, entries: List<T>, key: (T) -> MatchKey, frecency: (T) -> Double, limit: Int): List<T> {
         val q = Text.normalize(query).trim()
         if (q.isEmpty()) return emptyList()
+        // "whats app", "you tube": the label may join what the user split. Only a prefix or word-start counts,
+        // so a typed question doesn't turn into an app.
+        val joined = if (' ' in q) q.replace(" ", "") else null
         val hits = ArrayList<Hit<T>>()
         for (e in entries) {
             val k = key(e)
-            val t = tier(q, k)
+            var t = tier(q, k)
+            if (t == NONE && joined != null) t = tier(joined, k).let { if (it >= WORD_START) it else NONE }
             if (t != NONE) hits += Hit(e, t, frecency(e), k.norm)
         }
         hits.sortWith(HIT_ORDER)

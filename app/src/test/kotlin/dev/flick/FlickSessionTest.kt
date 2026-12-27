@@ -95,13 +95,30 @@ class FlickSessionTest {
     @Test fun launchesOffTheMainThread_andStillFallsBack() {
         show()
         session.startIntent(Intent("nobody.takes.this"), fallback = Intent("fallback"))
-        val end = System.nanoTime() + 3_000_000_000
-        while (launches.size < 2 && System.nanoTime() < end) {
+        settle(3000) { launches.size == 2 }
+        assertEquals(listOf("nobody.takes.this main=false", "fallback main=false"), launches)
+        assertEquals("one dismiss", 1, hideRequests)
+    }
+
+    /** Two fingers, or a second tap before the hidden window's last frame: one launch, not two. */
+    @Test fun secondTapAfterALaunch_isIgnored() {
+        show()
+        session.startIntent(Intent("first"))
+        session.startIntent(Intent("second"))
+        settle { false }
+        assertEquals(listOf("first main=false"), launches)
+        show()
+        session.startIntent(Intent("third"))
+        settle { launches.size == 2 }
+        assertEquals("the next open launches again", "third main=false", launches.last())
+    }
+
+    private fun settle(ms: Long = 300, done: () -> Boolean) {
+        val end = System.nanoTime() + ms * 1_000_000
+        while (!done() && System.nanoTime() < end) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(5)
         }
-        assertEquals(listOf("nobody.takes.this main=false", "fallback main=false"), launches)
-        assertEquals("one dismiss", 1, hideRequests)
     }
 
     private val app = AppEntry("app.clash/Main/0", "Clash Royale", ComponentName("app.clash", "app.clash.Main"), Process.myUserHandle(), 1, MatchKey.of("Clash Royale"))

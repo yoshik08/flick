@@ -27,6 +27,13 @@ class CalcTest {
         assertEquals("12", Calc.eval("15% * 80"))
         assertEquals("0.5", Calc.eval("50%"))
         assertEquals("2000", Calc.eval("1,000*2"))
+        assertEquals("1234567", Calc.eval("1,234,566+1"))
+        assertEquals("Indian grouping", "1234567", Calc.eval("12,34,566+1"))
+    }
+
+    /** A comma that isn't a thousands separator (decimal comma, half-typed group): no answer beats a wrong one. */
+    @Test fun ambiguousComma_givesNoAnswer() {
+        for (q in listOf("1,5*2", "3,14*2", "1,00+1", "1,0000*2", "1000,000*2", "1.5,000*2")) assertNull("\"$q\"", Calc.eval(q))
     }
 
     @Test fun floatingPointIsTidied() {

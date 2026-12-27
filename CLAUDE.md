@@ -80,6 +80,7 @@ It opens instantly, finds things, launches them, and disappears.
   containing `!`. Git Bash resolves the junction back, so run Gradle from PowerShell. JDK 21 is set by env.ps1.
 - Build + install + re-apply assistant role + compile: `scripts\dev-install.ps1` (`-Compile speed`,
   `-BuildType debug`, `-SkipBuild`)
+- CI: `.github/workflows/build-apk.yml` (push to master / manual): tests + release APK as an artifact.
 - Unit tests: `.\gradlew.bat :app:testDebugUnitTest` (AGP 9 has no release unit-test task)
 - Baseline + startup profile (phone connected): `.\gradlew.bat :app:generateBaselineProfile` → `app/src/release/generated/`
 - Warm/cold open timing (no instrumentation, a11y off): `scripts\measure-opens.ps1 -Swipe [-Cold] [-N 20]`
