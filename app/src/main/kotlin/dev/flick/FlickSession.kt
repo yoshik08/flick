@@ -61,6 +61,7 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
     override fun onPrepareShow(args: Bundle?, showFlags: Int) {
         sessionT0Ns = System.nanoTime()
         super.onPrepareShow(args, showFlags)
+        setUiEnabled(true) // undo hide()'s; a no-op flag check on the first show
     }
 
     override fun onCreateContentView(): View {
@@ -117,18 +118,28 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
         Log.i(Perf.TAG, "display mode ${peak.modeId} @ ${peak.refreshRate} Hz")
     }
 
-    /** Set by [close]; cleared on show. Makes every dismiss path idempotent (launch, back, outside tap...). */
+    /** Set by [hide]; cleared on show. Makes every dismiss path idempotent (launch, back, outside tap...). */
     private var closing = false
 
     /** Every user-initiated dismiss goes through here: hide once, in this frame. */
     internal fun close() {
         if (closing) return
-        closing = true
         try {
             hide()
         } catch (e: IllegalStateException) {
             Log.w(Perf.TAG, "hide before create: $e") // only possible outside a real session (tests)
         }
+    }
+
+    /**
+     * The framework's hide() only asks the system server; the window goes when the answer gets its turn on
+     * this thread, which is late when the thread is busy launching, and never if the server already counts
+     * the session as hidden. So take the window down ourselves first (public API, local), then tell the system.
+     */
+    override fun hide() {
+        closing = true
+        setUiEnabled(false)
+        super.hide()
     }
 
     override fun onShow(args: Bundle?, showFlags: Int) {
@@ -145,11 +156,10 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
             Trace.endSection()
             return
         }
-        if (visible) {
+        if (visible && !closing) {
             // A second show while visible (double gesture, tile while open): keep what's on screen and the
             // query; just make sure the field has focus. Resetting here restarted the entrance mid-frame.
-            // The panel is meant to be up, so a close that never produced onHide mustn't block later dismissals.
-            closing = false
+            // (After a close whose onHide never came, `closing` is still set: that's a fresh show, below.)
             Diag.shown(id, "already_visible")
             p.refocus()
             Trace.endSection()
@@ -207,40 +217,45 @@ class FlickSession(context: Context) : VoiceInteractionSession(context), Lifecyc
     internal fun launchApp(app: AppEntry, iconInWindow: Rect? = null) {
         Trace.beginSection("Flick.launch")
         val spec = panel?.let { LaunchAnim.build(it.view, iconInWindow) }
-        close() // never visible on top of the launched app's start animation
-        try {
+        dismissThenStart(app.component, { started -> if (started) SearchIndex.recordLaunch(app) }) {
             context.getSystemService(LauncherApps::class.java).startMainActivity(app.component, app.user, spec?.sourceBounds, spec?.options)
-            SearchIndex.recordLaunch(app)
-        } catch (e: RuntimeException) {
-            Log.w(Perf.TAG, "launch failed: ${app.component}: $e")
         }
         Trace.endSection()
     }
 
     internal fun startIntent(intent: Intent, fallback: Intent? = null) {
-        if (!tryStartIntent(intent) && fallback != null) tryStartIntent(fallback)
+        startIntent(intent) { started -> if (!started && fallback != null) startIntent(fallback) {} }
     }
 
-    /** Hides, then starts [intent]. False if nothing could take it (the caller may fall back). */
-    internal fun tryStartIntent(intent: Intent): Boolean {
-        close()
-        return try {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            true
-        } catch (e: RuntimeException) {
-            // ActivityNotFound or a SecurityException: never let a result row kill the shared process.
-            Log.w(Perf.TAG, "can't start $intent: $e")
-            false
-        }
+    /** Hides, then starts [intent]. [done] (main thread): false if nothing could take it. */
+    internal fun startIntent(intent: Intent, done: (started: Boolean) -> Unit) {
+        dismissThenStart(intent, done) { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     /** Long-press on an app: its system App info page (LauncherApps covers work-profile apps too). */
     internal fun appInfo(app: AppEntry) {
-        close()
-        try {
+        dismissThenStart(app.component, {}) {
             context.getSystemService(LauncherApps::class.java).startAppDetailsActivity(app.component, app.user, null, null)
-        } catch (e: RuntimeException) {
-            Log.w(Perf.TAG, "app info failed: ${app.component}: $e")
         }
+    }
+
+    /**
+     * Never visible on top of what it opens. [start] blocks until the system has processed the launch, and
+     * the hidden window only leaves the screen on this thread's next frame, so [start] runs on its own
+     * thread, right away. (The system lets a bound assistant start activities without a visible window.)
+     */
+    private fun dismissThenStart(what: Any, done: (started: Boolean) -> Unit, start: () -> Unit) {
+        close()
+        Thread({
+            val started = try {
+                start()
+                true
+            } catch (e: RuntimeException) {
+                // ActivityNotFound or a SecurityException: never let a result row kill the shared process.
+                Log.w(Perf.TAG, "can't start $what: $e")
+                false
+            }
+            Io.main.post { done(started) }
+        }, "flick-launch").start()
     }
 }

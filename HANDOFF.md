@@ -22,13 +22,14 @@ State 2026-11-28: v1.3.0 + v1.3.1 (index fix) released from master, built WITHOU
    deleted. PanelTest asserts content before saving perf/shots/vnext-* (blank, typing-ai, no-match, ai-off,
    calculator, settings; light+dark).
 
-## 1.3.1 (user screenshots after installing 1.3.0: "Loading your apps…", "brave" → no match)
-Index state stayed IDLE/LOADING with 0 apps. The session can be created and shown WITHOUT the assistant
-service's onReady (only caller of SearchIndex.start), e.g. after an update before a rebind. Fix: start() is
-also called from FlickSessionService.onCreate, FlickSession.onCreate, each show (retryIfNeeded handles IDLE),
-and Settings; the loader catches Throwable; process history moved off Io; Settings → Status card. Not
-confirmed on device: if Status shows "Assistant service: not running" while the panel works, that is the
-idle-swipe bug's likely layer (service unbound, session still bindable).
+## 1.3.1 ("Loading your apps…", no matches)
+The session can show WITHOUT the assistant service's onReady (once the only caller of SearchIndex.start). start()
+is now also called from the session and Settings. Not confirmed on device: Status "Assistant service: not
+running" while the panel works = the idle-swipe bug's likely layer (service unbound, session still bindable).
+
+## Unreleased fix (user, 2026-12-27: "still displaying after app is clicked")
+hide() waited for system_server's reply on a main thread blocked by startMainActivity; no reply = stuck. Now: hidden
+locally first, launches off main (FlickSessionTest fails on old code). On the Nord: tap game + web + Play, cold/warm.
 
 ## Hypothesis to test first (not a diagnosis)
 "Swipe dead until launcher open" matches a package left in the STOPPED state (force-stop by OxygenOS or
@@ -43,8 +44,7 @@ and exit reason `user_requested`/`user_stopped` in the capture before changing a
    after reboot; separate explicit force-stop case. Record attempts, visible successes, failures by Diag stage.
 4. Ask AI with real apps (share target lands in composer?); Back once / cancelled predictive Back / Gboard
    already up / keyboard height change; outside tap.
-5. Launch animation cold+hot (`adb shell am broadcast -n dev.flick/.DebugReceiver --es launchAnim clip|scale|off`);
-   keep scale-up only if it looks right on OxygenOS 16.
+5. Launch animation cold+hot (`adb shell am broadcast -n dev.flick/.DebugReceiver --es launchAnim clip|scale|off`); keep only if it looks right.
 6. Perf, same settings/thermals/IME/120 Hz, v1.2 vs 1.3: handoff→first panel, populated, usable input, key→results,
    tap→destination; warm / first after rebind / first after real idle (the old -Cold cohort sleeps 2.5 s);
    real app count + 300 pad; frame misses vs 8.33 ms. Warm populated p95 must stay ≤ 50 ms.

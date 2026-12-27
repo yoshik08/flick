@@ -35,7 +35,8 @@ It opens instantly, finds things, launches them, and disappears.
 - `FlickSessionService` + `FlickSession` : VoiceInteractionSession, SAME process as the service (Phase 1:
   separate = equal warm, 3x slower cold, +6 MB, idles at oom_adj 900). The system keeps the session and
   window across hide/show, so the view tree is built once and REUSED; hide resets state, show draws.
-  Every dismiss goes through `FlickSession.close()` (idempotent per show). One back closes Flick: a keyboard
+  Every dismiss goes through `FlickSession.close()` (idempotent per show) → `hide()`, which takes the window down
+  locally (`setUiEnabled(false)`) before asking the system; launches run on a `flick-launch` thread. One back closes Flick: a keyboard
   hide AFTER the keyboard finished opening this show = back (`SearchPanel.imeUp`); outside touch closes on DOWN.
 - `SearchIndex` (Io thread): on-disk snapshot → LauncherApps refresh → LauncherApps.Callback. `Matcher`
   ranks (prefix > word-start > initials > subsequence, then `Frecency`, then alphabetical). `IconCache`:
@@ -111,6 +112,8 @@ It opens instantly, finds things, launches them, and disappears.
   "waiting" for slop (`hasWaitingParent`). Results enable verticalScroll only when overflowing.
 - `app/src/main/baselineProfiles/flick-code.txt` wildcards every dev.flick method into the profile (R8
   expands + rewrites them). Keep it: it covers code the device-generated profile hasn't seen.
+- `VoiceInteractionSession.hide()` alone doesn't hide: it asks system_server, and the window goes only when the
+  reply (MSG_HIDE) runs on our main thread. Never block main after it (startMainActivity/startActivity do).
 - Hardware Enter must be intercepted (`onPreviewKeyEvent`), or Compose "clicks" whichever row has focus.
 - PowerShell passes `-Plugins settings,web` as an ARRAY (joined with spaces); quote it: `'settings,web'`.
 - The assistant role REQUIRES `android:recognitionService` in `xml/interaction_service.xml` (logcat:

@@ -136,11 +136,10 @@ internal object AskAi {
             return
         }
         val share = t.share
-        if (share != null && session.tryStartIntent(send(q).setComponent(share))) {
-            SearchIndex.recordLaunch(t.app)
-            return
+        if (share == null) return copyAndOpen(session, t, q, iconBounds)
+        session.startIntent(send(q).setComponent(share)) { started ->
+            if (started) SearchIndex.recordLaunch(t.app) else copyAndOpen(session, t, q, iconBounds)
         }
-        copyAndOpen(session, t, q, iconBounds)
     }
 
     /** The fallback (and the long-press action): query on the clipboard, app opened. */

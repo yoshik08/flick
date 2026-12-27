@@ -144,7 +144,11 @@ class PanelTest {
     private fun exists(text: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().isNotEmpty()
     private fun topOf(text: String) = rule.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
     private fun clipboard() = rule.activity.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
-    private fun started(): Intent? = shadowOf(rule.activity as Activity).nextStartedActivity
+    private fun started(): Intent? {
+        // Launches run on their own thread: wait for any in flight, so "nothing launched" means it.
+        Thread.getAllStackTraces().keys.filter { it.name == "flick-launch" }.forEach { it.join(3000) }
+        return shadowOf(rule.activity as Activity).nextStartedActivity
+    }
     private fun aiChanged() = rule.runOnUiThread { panel.onAiChanged() }
 
     // ---------------- step 1: Ask AI hidden until typed ----------------
